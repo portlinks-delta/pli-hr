@@ -35,17 +35,20 @@ import {
   monthLabel,
   prettyDate,
   today,
+  payday,
   type CompanyEvent,
 } from "@/lib/hr";
 
-function EventForm({
+export function EventForm({
   event,
   date,
   close,
+  category,
 }: {
   event?: CompanyEvent;
   date: string;
   close: () => void;
+  category?: CompanyEvent["category"];
 }) {
   const { update } = useHR();
   const [form, setForm] = useState<CompanyEvent>(
@@ -54,20 +57,25 @@ function EventForm({
       title: "",
       description: "",
       date,
-      category: "Company",
+      category: category ?? "Company",
     },
   );
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!form.title.trim()) return;
-    update((d) => ({
-      ...d,
-      events: event
-        ? d.events.map((item) =>
-            item.id === event.id ? { ...form, title: form.title.trim() } : item,
-          )
-        : [...d.events, { ...form, title: form.title.trim() }],
-    }));
+    if (
+      !update((d) => ({
+        ...d,
+        events: event
+          ? d.events.map((item) =>
+              item.id === event.id
+                ? { ...form, title: form.title.trim() }
+                : item,
+            )
+          : [...d.events, { ...form, title: form.title.trim() }],
+      }))
+    )
+      return;
     toast.success(event ? "Event updated." : "Event added.");
     close();
   }
@@ -91,19 +99,21 @@ function EventForm({
             onChange={(date) => setForm({ ...form, date })}
           />
         </Field>
-        <Field label="Category">
-          <FilterSelect
-            label="Event category"
-            value={form.category}
-            onChange={(category) =>
-              setForm({
-                ...form,
-                category: category as CompanyEvent["category"],
-              })
-            }
-            options={["Company", "Holiday"]}
-          />
-        </Field>
+        {!category && (
+          <Field label="Category">
+            <FilterSelect
+              label="Event category"
+              value={form.category}
+              onChange={(category) =>
+                setForm({
+                  ...form,
+                  category: category as CompanyEvent["category"],
+                })
+              }
+              options={["Company", "Holiday"]}
+            />
+          </Field>
+        )}
       </div>
       <Field label="Description">
         <textarea
@@ -173,9 +183,7 @@ export function CalendarPage() {
     ...data.payrolls.map((p) => ({
       id: p.id,
       title: `${monthLabel(p.month)} payroll`,
-      date: dateKey(
-        new Date(Number(p.month.slice(0, 4)), Number(p.month.slice(5, 7)), 0),
-      ),
+      date: p.payDate ?? payday(data, p.month),
       category: "Payroll",
       description: `${p.status} · ${p.rows.length} employees`,
       href: "/payroll",
@@ -393,10 +401,13 @@ export function CalendarPage() {
           <Button
             variant="destructive"
             onClick={() => {
-              update((d) => ({
-                ...d,
-                events: d.events.filter((e) => e.id !== remove?.id),
-              }));
+              if (
+                !update((d) => ({
+                  ...d,
+                  events: d.events.filter((e) => e.id !== remove?.id),
+                }))
+              )
+                return;
               setRemove(null);
               toast.success("Event removed.");
             }}

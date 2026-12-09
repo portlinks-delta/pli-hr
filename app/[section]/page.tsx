@@ -6,6 +6,7 @@ import { PayrollPage, PayslipsPage } from "@/components/hr/payroll";
 import { CalendarPage } from "@/components/hr/calendar-page";
 import { ReportsPage } from "@/components/hr/reports";
 import { SettingsPage } from "@/components/hr/settings";
+import { ConfigurationPage } from "@/components/hr/configuration-center";
 
 const sections = [
   "employees",
@@ -16,6 +17,7 @@ const sections = [
   "calendar",
   "reports",
   "settings",
+  "configuration",
 ];
 // These pages require the browser-local demo store before showing their content.
 export const instant = false;
@@ -45,6 +47,8 @@ export default async function SectionPage({
       return <ReportsPage />;
     case "settings":
       return <SettingsPage />;
+    case "configuration":
+      return <ConfigurationPage />;
     default:
       notFound();
   }

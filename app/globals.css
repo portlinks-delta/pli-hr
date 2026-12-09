@@ -2825,3 +2825,329 @@ a {
     color: var(--print-foreground) !important;
   }
 }
+
+/* Configuration and record management. Palette values remain in :root and .dark. */
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 24px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+.settings-tabs [role="tab"] {
+  padding: 10px 15px;
+  font-size: 14px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+}
+.settings-tabs [aria-selected="true"] {
+  background: var(--primary-soft);
+  color: var(--link);
+  font-weight: 600;
+}
+.settings-tabs [role="tab"]:hover {
+  background: var(--muted);
+}
+.config-records {
+  display: grid;
+  gap: 0;
+}
+.config-record {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
+}
+.config-record:last-child {
+  border-bottom: 0;
+}
+.config-record > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.config-record strong {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.config-record p {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  margin-top: 6px;
+  line-height: 1.7;
+}
+.config-record .row-actions {
+  flex: none;
+}
+.check-field {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 14px;
+  color: var(--foreground);
+  cursor: pointer;
+  line-height: 1.6;
+}
+.check-field input,
+input[type="checkbox"] {
+  accent-color: var(--primary);
+  width: 16px;
+  height: 16px;
+  flex: none;
+  cursor: pointer;
+}
+.weekday-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 23px;
+  padding: 12px 0;
+}
+.config-number {
+  max-width: 240px;
+}
+.employee-salary-items {
+  display: grid;
+  gap: 16px;
+}
+.employee-salary-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.employee-salary-item > div {
+  display: grid;
+  gap: 7px;
+}
+.employee-salary-item .check-field {
+  font-size: 13px;
+}
+.bulk-employees {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  max-height: 230px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  padding: 15px;
+  border-radius: 8px;
+}
+.bulk-employees > .check-field:first-child {
+  grid-column: 1/-1;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+  font-weight: 600;
+}
+.bulk-employees .check-field {
+  font-size: 13px;
+}
+.view-switch {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.attendance-day-head {
+  min-width: 43px;
+  text-align: center;
+  padding: 8px !important;
+}
+.attendance-day-head span,
+.attendance-day-head small {
+  display: block;
+}
+.attendance-day-head small {
+  font-size: 10px;
+  margin-top: 4px;
+  font-weight: 400;
+}
+.attendance-day {
+  padding: 9px 5px !important;
+  text-align: center;
+}
+.attendance-cell {
+  height: 31px;
+  min-width: 31px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  color: var(--link);
+  background: var(--primary-soft);
+  font-size: 12px;
+}
+.attendance-cell.missing {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px dashed var(--pli-gold);
+}
+.attendance-cell.off {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+.attendance-cell:disabled {
+  cursor: default;
+}
+.issue-list {
+  padding-left: 20px;
+  list-style: disc;
+  color: var(--warning);
+  font-size: 14px;
+  line-height: 1.8;
+  margin-bottom: 20px;
+}
+.issue-list li + li {
+  margin-top: 8px;
+}
+.missing-attendance {
+  margin-top: 20px;
+  font-size: 13px;
+}
+.missing-attendance summary {
+  cursor: pointer;
+  color: var(--link);
+  padding: 10px 0;
+}
+.missing-attendance > a {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  border-bottom: 1px solid var(--border);
+  padding: 12px 0;
+  color: var(--muted-foreground);
+}
+.payroll-month-bar .heading-actions {
+  flex-wrap: wrap;
+}
+.loading-workspace {
+  text-align: center;
+  padding: 25px;
+}
+.loading-workspace > p {
+  max-width: 600px;
+  line-height: 1.8;
+}
+.loading-workspace .heading-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+[data-slot="table-container"] {
+  max-width: 100%;
+}
+@media (max-width: 760px) {
+  .payroll-month-bar > .heading-actions {
+    margin-left: 0;
+  }
+  .config-record {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .config-record .row-actions {
+    margin-left: auto;
+  }
+  .weekday-options {
+    gap: 12px 18px;
+  }
+  .settings-tabs [role="tab"] {
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 440px) {
+  .employee-salary-item,
+  .bulk-employees {
+    grid-template-columns: 1fr;
+  }
+  .config-record .status-badge {
+    margin-left: auto;
+  }
+  .config-record .row-actions {
+    margin-left: 0;
+  }
+  .config-record > div:first-child {
+    flex-basis: 65%;
+  }
+  .settings-tabs [role="tab"] {
+    font-size: 12px;
+    padding: 8px 10px;
+  }
+  .check-field {
+    font-size: 13px;
+  }
+}
+
+/* Custom field and reusable dropdown controls */
+.custom-field {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
+.custom-field .text-link {
+  white-space: normal;
+}
+.custom-values {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  font-size: 13px;
+  color: var(--foreground);
+}
+.custom-values > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 15px;
+  justify-content: space-between;
+}
+.custom-values dt {
+  color: var(--muted-foreground);
+}
+.custom-values dd {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+[data-slot="table-cell"] .custom-values {
+  font-size: 11px;
+  padding-bottom: 0;
+  gap: 5px;
+}
+.dropdown-list-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 24px 0 10px;
+}
+.dropdown-list-heading h3 {
+  color: var(--foreground);
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.dropdown-list-heading .heading-actions {
+  flex-wrap: wrap;
+}
+.sidebar {
+  overflow-y: auto;
+}
+@media (max-width: 760px) {
+  .dropdown-list-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .dropdown-list-heading .heading-actions {
+    width: 100%;
+    gap: 8px;
+  }
+  .settings-tabs {
+    gap: 3px;
+  }
+}

@@ -13,6 +13,7 @@ import {
   ReceiptText,
   ChartNoAxesCombined,
   Settings2,
+  SlidersHorizontal,
   Bell,
   ChevronDown,
   Menu,
@@ -41,6 +42,7 @@ const navigation = [
   { href: "/payslips", label: "Payslips", icon: ReceiptText },
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/reports", label: "Reports", icon: ChartNoAxesCombined },
+  { href: "/configuration", label: "Configuration", icon: SlidersHorizontal },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {

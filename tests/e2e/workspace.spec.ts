@@ -60,6 +60,7 @@ test("PLI dark mode works across pages and is saved after reload", async ({
     ["/calendar", "Calendar"],
     ["/reports", "Reports"],
     ["/settings", "Settings"],
+    ["/configuration", "Configuration"],
   ]) {
     await page.goto(path);
     await expect(
@@ -108,7 +109,7 @@ test("PLI branding migration preserves existing employee changes", async ({
     page.getByText("Existing Employee", { exact: true }),
   ).toBeVisible();
   const stored = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem("pli-hr-demo-v1")!),
+    JSON.parse(localStorage.getItem("pli-hr-demo-v3")!),
   );
   expect(stored.settings.company).toBe("PLI");
   expect(stored.employees[0].salary).toBe(75000);
@@ -163,8 +164,8 @@ test("add and edit employee, persist after reload, and export CSV", async ({
     .getByRole("textbox", { name: "Work email", exact: true })
     .fill("test@pli.example");
   await dialog
-    .getByRole("textbox", { name: "Job title", exact: true })
-    .fill("Product Engineer");
+    .getByRole("combobox", { name: "Job title", exact: true })
+    .selectOption({label:"Product Designer"});
   await dialog
     .getByRole("button", { name: "Add employee", exact: true })
     .click();
@@ -177,8 +178,8 @@ test("add and edit employee, persist after reload, and export CSV", async ({
     .getByRole("button", { name: "Edit Test Teammate", exact: true })
     .click();
   await dialog
-    .getByRole("textbox", { name: "Job title", exact: true })
-    .fill("Senior Product Engineer");
+    .getByRole("combobox", { name: "Job title", exact: true })
+    .selectOption({label:"Financial Analyst"});
   await dialog
     .getByRole("button", { name: "Save changes", exact: true })
     .click();
@@ -187,7 +188,7 @@ test("add and edit employee, persist after reload, and export CSV", async ({
     .getByRole("textbox", { name: "Search employees…", exact: true })
     .fill("Test Teammate");
   await expect(
-    page.getByText("Senior Product Engineer", { exact: true }),
+    page.getByText("Financial Analyst", { exact: true }),
   ).toBeVisible();
   const downloaded = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export team", exact: true }).click();
@@ -213,7 +214,7 @@ test("approve leave and show it on attendance and calendar", async ({
   // Leave may fall in the following month near month-end; navigate to its date using the visible calendar.
   const stored = await page.evaluate(
     () =>
-      JSON.parse(localStorage.getItem("pli-hr-demo-v1")!).leaves.find(
+      JSON.parse(localStorage.getItem("pli-hr-demo-v3")!).leaves.find(
         (l: { employeeId: string }) => l.employeeId === "EMP-007",
       ).start,
   );
@@ -243,13 +244,13 @@ test("create payroll, finalize it, and print-ready payslips remain locked", asyn
   page,
 }) => {
   await page.goto("/payroll");
-  await page
-    .getByRole("button", { name: "Create payroll draft", exact: true })
-    .first()
-    .click();
-  await page
-    .getByRole("spinbutton", { name: "Aarav Sharma bonus", exact: true })
-    .fill("1200");
+  await page.getByRole('button',{name:'Reopen payroll',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Reopen payroll',exact:true}).click();
+  await page.getByRole('button',{name:'Recalculate',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Replace draft amounts',exact:true}).click();
+  await page.getByRole('button',{name:'Review payroll for Aarav Sharma',exact:true}).click();
+  await page.getByRole('spinbutton',{name:'Bonus',exact:true}).fill('1200');
+  await page.getByRole('button',{name:'Save payroll amounts',exact:true}).click();
   await page
     .getByRole("button", { name: "Finalize payroll", exact: true })
     .click();
@@ -258,7 +259,7 @@ test("create payroll, finalize it, and print-ready payslips remain locked", asyn
     .getByRole("button", { name: "Finalize payroll", exact: true })
     .click();
   await expect(
-    page.getByRole("spinbutton", { name: "Aarav Sharma bonus", exact: true }),
+    page.getByRole("spinbutton", { name: "Bonus", exact: true }),
   ).toHaveCount(0);
   await page.goto("/payslips");
   await page

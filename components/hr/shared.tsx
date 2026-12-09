@@ -45,7 +45,9 @@ export function Status({ value }: { value: string }) {
     ? "green"
     : ["Pending", "Draft", "Personal"].includes(value)
       ? "amber"
-      : ["Absent", "Rejected", "Archived"].includes(value)
+      : ["Absent", "Rejected", "Archived", "Cancelled", "Inactive"].includes(
+            value,
+          )
         ? "rose"
         : "purple";
   return (
@@ -149,23 +151,30 @@ export function FilterSelect({
   value,
   onChange,
   options,
+  disabled,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
-  options: (string | { value: string; label: string })[];
+  options: (string | { value: string; label: string; disabled?: boolean })[];
+  disabled?: boolean;
 }) {
   return (
     <div className="native-select">
       <select
         aria-label={label}
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       >
         {options.map((option) => {
           const v = typeof option === "string" ? option : option.value;
           return (
-            <option key={v} value={v}>
+            <option
+              key={v}
+              value={v}
+              disabled={typeof option !== "string" && option.disabled}
+            >
               {typeof option === "string" ? option : option.label}
             </option>
           );

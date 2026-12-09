@@ -9,6 +9,7 @@ import {
   BriefcaseBusiness,
   Pencil,
   Archive,
+  Trash2,
   RotateCcw,
   ChevronLeft,
   ChevronRight,
@@ -40,7 +41,8 @@ import {
   Metric,
 } from "./shared";
 import {
-  departments,
+  departmentNames,
+  deleteEmployee,
   downloadCSV,
   money,
   prettyDate,
@@ -48,150 +50,14 @@ import {
   type Employee,
 } from "@/lib/hr";
 
-function EmployeeForm({
-  employee,
-  close,
-}: {
-  employee?: Employee;
-  close: () => void;
-}) {
-  const { data, update } = useHR();
-  const [form, setForm] = useState<Employee>(
-    employee ?? {
-      id: "",
-      name: "",
-      email: "",
-      role: "",
-      department: departments[0],
-      location: "Bengaluru",
-      joined: today(),
-      salary: 50000,
-      allowance: data.settings.allowance,
-      deduction: data.settings.deduction,
-      status: "Active",
-    },
-  );
-  const [error, setError] = useState("");
-  function save(e: FormEvent) {
-    e.preventDefault();
-    if (!form.name.trim() || !form.role.trim() || !form.location.trim())
-      return setError("Name, role, and location are required.");
-    if (
-      data.employees.some(
-        (e) =>
-          e.id !== form.id &&
-          e.email.toLowerCase() === form.email.trim().toLowerCase(),
-      )
-    )
-      return setError("An employee with this email already exists.");
-    if (
-      [form.salary, form.allowance, form.deduction].some(
-        (n) => !Number.isFinite(n) || n < 0,
-      ) ||
-      form.deduction > form.salary + form.allowance
-    )
-      return setError(
-        "Enter nonnegative amounts. Deductions cannot exceed total earnings.",
-      );
-    const saved = {
-      ...form,
-      name: form.name.trim(),
-      email: form.email.trim(),
-      role: form.role.trim(),
-      id: form.id || `EMP-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
-    };
-    update((d) => ({
-      ...d,
-      employees: employee
-        ? d.employees.map((e) => (e.id === employee.id ? saved : e))
-        : [...d.employees, saved],
-    }));
-    toast.success(employee ? "Employee details updated." : "Employee added.");
-    close();
-  }
-  const text = (
-    key: "name" | "email" | "role" | "location",
-    label: string,
-    type = "text",
-  ) => (
-    <Field label={label}>
-      <Input
-        aria-label={label}
-        required
-        type={type}
-        value={form[key]}
-        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-      />
-    </Field>
-  );
-  return (
-    <form onSubmit={save} className="form-stack">
-      <div className="form-grid">
-        {text("name", "Full name")}
-        {text("email", "Work email", "email")}
-        {text("role", "Job title")}
-        <Field label="Department">
-          <FilterSelect
-            label="Department"
-            value={form.department}
-            onChange={(department) => setForm({ ...form, department })}
-            options={departments}
-          />
-        </Field>
-        {text("location", "Location")}
-        <Field label="Joining date">
-          <DatePicker
-            label="Joining date"
-            value={form.joined}
-            onChange={(joined) => setForm({ ...form, joined })}
-          />
-        </Field>
-      </div>
-      <div className="form-divider">
-        <span>MONTHLY SALARY · INR</span>
-      </div>
-      <div className="form-grid three">
-        {(["salary", "allowance", "deduction"] as const).map((key, i) => (
-          <Field
-            key={key}
-            label={["Basic salary", "Allowances", "Deductions"][i]}
-          >
-            <Input
-              aria-label={["Basic salary", "Allowances", "Deductions"][i]}
-              required
-              type="number"
-              min="0"
-              step="1"
-              value={form[key]}
-              onChange={(e) =>
-                setForm({ ...form, [key]: Number(e.target.value) })
-              }
-            />
-          </Field>
-        ))}
-      </div>
-      <div className="info-strip">
-        Estimated monthly net pay
-        <strong>{money(form.salary + form.allowance - form.deduction)}</strong>
-      </div>
-      {error && (
-        <p role="alert" className="form-error">
-          {error}
-        </p>
-      )}
-      <div className="form-actions">
-        <Button variant="outline" onClick={close}>
-          Cancel
-        </Button>
-        <Button type="submit">
-          {employee ? "Save changes" : "Add employee"}
-        </Button>
-      </div>
-    </form>
-  );
-}
+import { CustomValues } from "./custom-inputs";
+import { customHeaders, customColumns } from "@/lib/hr";
+import { EmployeeForm } from "./employee-form";
+
 export function Employees() {
   const { data, update } = useHR();
+  const departments = departmentNames(data);
+  const [remove, setRemove] = useState<Employee | null>(null);
   const [search, setSearch] = useState("");
   const [department, setDepartment] = useState("All departments");
   const [status, setStatus] = useState("Active");
@@ -238,9 +104,10 @@ export function Employees() {
                 "Basic INR",
                 "Allowance INR",
                 "Deduction INR",
+                ...customHeaders(data, "employee"),
               ],
               ...filtered.map((e) => [
-                e.id,
+                e.code ?? e.id,
                 e.name,
                 e.email,
                 e.role,
@@ -251,6 +118,7 @@ export function Employees() {
                 e.salary,
                 e.allowance,
                 e.deduction,
+                ...customColumns(data, "employee", e.customValues),
               ]),
             ])
           }
@@ -361,6 +229,14 @@ export function Employees() {
                     <Button
                       size="icon"
                       variant="ghost"
+                      aria-label={`Delete ${e.name}`}
+                      onClick={() => setRemove(e)}
+                    >
+                      <Trash2 size={15} />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
                       aria-label={`${e.status === "Active" ? "Archive" : "Restore"} ${e.name}`}
                       onClick={() => setArchive(e)}
                     >
@@ -437,7 +313,7 @@ export function Employees() {
             <div className="profile-heading">
               <Person
                 name={profile.name}
-                subtitle={`${profile.id} · ${profile.role}`}
+                subtitle={`${profile.code ?? profile.id} · ${profile.role}`}
               />
               <Status value={profile.status} />
             </div>
@@ -456,6 +332,7 @@ export function Employees() {
               </p>
               <p>Joined {prettyDate(profile.joined)}</p>
             </div>
+            <CustomValues scope="employee" values={profile.customValues} />
             <div className="salary-breakdown">
               <div>
                 <span>Monthly basic</span>
@@ -513,22 +390,71 @@ export function Employees() {
           </Button>
           <Button
             onClick={() => {
-              update((d) => ({
-                ...d,
-                employees: d.employees.map((e) =>
-                  e.id === archive?.id
-                    ? {
-                        ...e,
-                        status: e.status === "Active" ? "Archived" : "Active",
-                      }
-                    : e,
-                ),
-              }));
+              if (
+                !update((d) => ({
+                  ...d,
+                  employees: d.employees.map((e) =>
+                    e.id === archive?.id
+                      ? {
+                          ...e,
+                          status: e.status === "Active" ? "Archived" : "Active",
+                          lastDay:
+                            e.status === "Active"
+                              ? e.joined > today()
+                                ? ""
+                                : e.lastDay && e.lastDay < today()
+                                  ? e.lastDay
+                                  : today()
+                              : "",
+                        }
+                      : e,
+                  ),
+                }))
+              )
+                return;
               setArchive(null);
               toast.success("Employee status updated.");
             }}
           >
             Confirm
+          </Button>
+        </div>
+      </Modal>
+      <Modal
+        open={!!remove}
+        onOpenChange={(v) => !v && setRemove(null)}
+        title="Delete employee?"
+        description="This permanently removes the employee, attendance, leave requests, and draft payroll rows. Finalized payslips keep their saved details."
+      >
+        <p className="font-medium">{remove?.name}</p>
+        <p className="muted text-sm">
+          {data.attendance.filter((a) => a.employeeId === remove?.id).length}{" "}
+          attendance entries ·{" "}
+          {data.leaves.filter((l) => l.employeeId === remove?.id).length} leave
+          requests ·{" "}
+          {
+            data.payrolls.filter(
+              (p) =>
+                p.status === "Draft" &&
+                p.rows.some((r) => r.employeeId === remove?.id),
+            ).length
+          }{" "}
+          draft payroll rows
+        </p>
+        <div className="form-actions">
+          <Button variant="outline" onClick={() => setRemove(null)}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              if (remove && update((d) => deleteEmployee(d, remove.id))) {
+                setRemove(null);
+                toast.success("Employee deleted.");
+              }
+            }}
+          >
+            Delete employee
           </Button>
         </div>
       </Modal>

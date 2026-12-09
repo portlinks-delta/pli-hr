@@ -16,7 +16,9 @@ import { useHR } from "./provider";
 import { PageHeading, Panel, Metric, FilterSelect, Empty } from "./shared";
 import {
   attendanceFor,
-  departments,
+  departmentNames,
+  workingDates,
+  isEmployed,
   downloadCSV,
   money,
   monthLabel,
@@ -38,8 +40,7 @@ export function ReportsPage() {
     : "";
   const employees = data.employees.filter(
     (e) =>
-      e.status === "Active" &&
-      e.joined <= monthEnd &&
+      workingDates(data, month).some((day) => isEmployed(e, day)) &&
       (department === "All departments" || e.department === department),
   );
   const run = data.payrolls.find(
@@ -49,9 +50,21 @@ export function ReportsPage() {
     run?.rows.filter(
       (r) => department === "All departments" || r.department === department,
     ) ?? [];
-  const recorded = data.attendance.filter(
-    (a) =>
-      a.date.startsWith(month) && employees.some((e) => e.id === a.employeeId),
+  const departments = [
+    ...new Set([
+      ...departmentNames(data),
+      ...(run?.rows.map((r) => r.department) ?? []),
+    ]),
+  ];
+  const recorded = employees.flatMap((e) =>
+    workingDates(data, month)
+      .filter(
+        (day) =>
+          day <= today() &&
+          isEmployed(e, day) &&
+          attendanceFor(data, e.id, day) !== "Unmarked",
+      )
+      .map((date) => ({ employeeId: e.id, date })),
   );
   const attended = recorded.filter((a) =>
     ["Present", "Remote"].includes(attendanceFor(data, a.employeeId, a.date)),
@@ -91,7 +104,10 @@ export function ReportsPage() {
       return {
         department: d,
         people: people.length,
-        gross: rows.reduce((s, r) => s + r.salary + r.allowance + r.bonus, 0),
+        gross: rows.reduce(
+          (s, r) => s + r.salary + r.allowance + r.bonus + (r.overtimePay ?? 0),
+          0,
+        ),
         deduction: rows.reduce((s, r) => s + r.deduction, 0),
         net: rows.reduce((s, r) => s + netPay(r), 0),
         attendance: records.length
@@ -211,7 +227,7 @@ export function ReportsPage() {
                   <span
                     style={{
                       width: `${(s.net / Math.max(...summaries.map((s) => s.net), 1)) * 100}%`,
-                      background: `var(--chart-${i + 1})`,
+                      background: `var(--chart-${(i % 5) + 1})`,
                     }}
                   />
                 </div>
@@ -226,7 +242,7 @@ export function ReportsPage() {
         </Panel>
         <Panel
           title="Employees by department"
-          description="Active employees as of the selected month."
+          description="Employees employed during the selected month."
         >
           <div className="horizontal-chart">
             {summaries.map((s) => (
@@ -250,7 +266,7 @@ export function ReportsPage() {
       </div>
       <Panel
         title="Department breakdown"
-        description="Pay totals come from completed payroll. Employee counts and attendance use the current employee list."
+        description="Pay totals come from completed payroll. Employee counts and attendance use the employee records."
       >
         <Table>
           <TableHeader>

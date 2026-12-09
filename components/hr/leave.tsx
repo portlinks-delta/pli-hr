@@ -1,9 +1,22 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Plus, Check, X, Umbrella, Hourglass, CircleCheck } from "lucide-react";
+import Link from "next/link";
+import {
+  Plus,
+  Check,
+  X,
+  Pencil,
+  Trash2,
+  RotateCcw,
+  Settings2,
+  Umbrella,
+  Hourglass,
+  CircleCheck,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Table,
   TableHeader,
@@ -31,35 +44,66 @@ import {
   prettyDate,
   today,
   usedLeave,
+  reservedLeave,
   validateLeave,
   type Leave,
 } from "@/lib/hr";
 
-function LeaveForm({ close }: { close: () => void }) {
+function LeaveForm({ request, close }: { request?: Leave; close: () => void }) {
   const { data, update } = useHR();
-  const active = data.employees.filter((e) => e.status === "Active");
-  const [form, setForm] = useState<Leave>({
-    id: crypto.randomUUID(),
-    employeeId: active[0]?.id ?? "",
-    type: "Annual",
-    start: today(),
-    end: today(),
-    reason: "",
-    status: "Pending",
-  });
+  const firstType = data.config.attendance.leaveTypes.find((t) => t.active);
+  const [form, setForm] = useState<Leave>(
+    request
+      ? { ...request, status: "Pending" }
+      : {
+          id: crypto.randomUUID(),
+          employeeId:
+            data.employees.find((e) => e.status === "Active")?.id ?? "",
+          type: firstType?.name ?? "",
+          typeId: firstType?.id ?? "",
+          start: today(),
+          end: today(),
+          reason: "",
+          status: "Pending",
+        },
+  );
   const [error, setError] = useState("");
+  const type = data.config.attendance.leaveTypes.find(
+    (t) => t.id === form.typeId,
+  );
+  const remaining =
+    data.config.attendance.annualLeaveDays -
+    reservedLeave(data, form.employeeId, form.start.slice(0, 4), form.id);
   function submit(e: FormEvent) {
     e.preventDefault();
     const message = validateLeave(data, form);
     if (message) return setError(message);
-    if (!form.reason.trim())
-      return setError("Add a short reason for the request.");
-    update((d) => ({
-      ...d,
-      leaves: [...d.leaves, { ...form, reason: form.reason.trim() }],
-    }));
-    toast.success("Leave request submitted.");
-    close();
+    if (!form.reason.trim()) return setError("Enter a reason for leave.");
+    if (
+      update((d) => {
+        const message = validateLeave(d, form);
+        if (message) throw new Error(message);
+        const value = {
+          ...form,
+          type: type!.name,
+          reason: form.reason.trim(),
+          status: "Pending" as const,
+        };
+        return {
+          ...d,
+          leaves: request
+            ? d.leaves.map((l) => (l.id === form.id ? value : l))
+            : [...d.leaves, value],
+        };
+      })
+    ) {
+      toast.success(
+        request
+          ? "Leave updated and submitted for approval."
+          : "Leave request submitted.",
+      );
+      close();
+    }
   }
   return (
     <form className="form-stack" onSubmit={submit}>
@@ -68,15 +112,39 @@ function LeaveForm({ close }: { close: () => void }) {
           label="Employee"
           value={form.employeeId}
           onChange={(employeeId) => setForm({ ...form, employeeId })}
-          options={active.map((e) => ({ value: e.id, label: e.name }))}
+          options={[
+            { value: "", label: "Choose employee" },
+            ...data.employees
+              .filter((e) => e.status === "Active" || e.id === form.employeeId)
+              .map((e) => ({
+                value: e.id,
+                label: `${e.name}${e.status === "Archived" ? " (archived)" : ""}`,
+              })),
+          ]}
         />
       </Field>
       <Field label="Leave type">
         <FilterSelect
           label="Leave type"
-          value={form.type}
-          onChange={(type) => setForm({ ...form, type: type as Leave["type"] })}
-          options={["Annual", "Sick", "Personal"]}
+          value={form.typeId ?? ""}
+          onChange={(typeId) =>
+            setForm({
+              ...form,
+              typeId,
+              type:
+                data.config.attendance.leaveTypes.find((t) => t.id === typeId)
+                  ?.name ?? "",
+            })
+          }
+          options={[
+            { value: "", label: "Choose leave type" },
+            ...data.config.attendance.leaveTypes
+              .filter((t) => t.active || t.id === form.typeId)
+              .map((t) => ({
+                value: t.id,
+                label: `${t.name} (${t.paid ? "paid" : "unpaid"})${t.active ? "" : " — inactive"}`,
+              })),
+          ]}
         />
       </Field>
       <div className="form-grid">
@@ -100,25 +168,32 @@ function LeaveForm({ close }: { close: () => void }) {
           aria-label="Reason"
           required
           maxLength={500}
-          placeholder="Enter the reason for leave"
           value={form.reason}
           onChange={(e) => setForm({ ...form, reason: e.target.value })}
         />
       </Field>
       <div className="info-strip">
         <span>
-          {Math.max(0, daysBetween(form.start, form.end))} calendar days
+          {Math.max(0, daysBetween(form.start, form.end)) || 0} calendar days
           requested
         </span>
         <strong>
-          {24 - usedLeave(data, form.employeeId, form.start.slice(0, 4))} days
-          available
+          {type?.paid === false
+            ? "Unpaid leave"
+            : `${remaining} paid days available`}
         </strong>
       </div>
       <p className="muted text-sm">
-        Demo policy: 24 calendar days per person per year, shared across leave
-        types. Pending requests reserve available days.
+        Paid leave types share {data.config.attendance.annualLeaveDays} calendar
+        days per year. Pending requests reserve days. Unpaid leave does not use
+        this allowance.
       </p>
+      {request?.status === "Approved" && (
+        <p className="info-notice">
+          Saving changes returns this request to Pending. Its previous approval
+          will be removed from attendance and payroll drafts.
+        </p>
+      )}
       {error && (
         <p role="alert" className="form-error">
           {error}
@@ -128,19 +203,24 @@ function LeaveForm({ close }: { close: () => void }) {
         <Button variant="outline" onClick={close}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!active.length}>
-          Submit request
+        <Button type="submit">
+          {request ? "Save leave request" : "Submit request"}
         </Button>
       </div>
     </form>
   );
 }
+
 export function LeavePage() {
   const { data, update } = useHR();
-  const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState<Leave | "new" | null>(null);
   const [status, setStatus] = useState("All requests");
   const [search, setSearch] = useState("");
-  const year = today().slice(0, 4);
+  const [year, setYear] = useState(today().slice(0, 4));
+  const [action, setAction] = useState<{
+    id: string;
+    kind: "reject" | "cancel" | "delete" | "edit";
+  } | null>(null);
   const active = data.employees.filter((e) => e.status === "Active");
   const filtered = data.leaves
     .filter(
@@ -152,31 +232,70 @@ export function LeavePage() {
           .includes(search.toLowerCase()),
     )
     .sort((a, b) => b.start.localeCompare(a.start));
-  const [reject, setReject] = useState<string | null>(null);
   function decide(id: string, approve: boolean) {
-    const l = data.leaves.find((l) => l.id === id)!;
-    const error = approve ? validateLeave(data, l, true) : "";
-    if (error) return toast.error(error);
-    update((d) => ({
-      ...d,
-      leaves: d.leaves.map((l) =>
-        l.id === id && l.status === "Pending"
-          ? { ...l, status: approve ? "Approved" : "Rejected" }
-          : l,
-      ),
-    }));
-    setReject(null);
-    toast.success(
-      approve ? "Leave approved and calendar updated." : "Request rejected.",
-    );
+    if (
+      update((d) => {
+        const l = d.leaves.find((l) => l.id === id);
+        if (!l || l.status !== "Pending")
+          throw new Error("This request is no longer pending.");
+        const error = approve ? validateLeave(d, l, true) : "";
+        if (error) throw new Error(error);
+        return {
+          ...d,
+          leaves: d.leaves.map((l) =>
+            l.id === id
+              ? { ...l, status: approve ? "Approved" : "Rejected" }
+              : l,
+          ),
+        };
+      })
+    ) {
+      setAction(null);
+      toast.success(
+        approve ? "Leave approved and calendar updated." : "Request rejected.",
+      );
+    }
+  }
+  function applyAction() {
+    if (!action) return;
+    if (action.kind === "edit") {
+      const request = data.leaves.find((l) => l.id === action.id);
+      if (request) setEdit(request);
+      setAction(null);
+      return;
+    }
+    if (action.kind === "reject") return decide(action.id, false);
+    const kind = action.kind;
+    if (
+      update((d) => ({
+        ...d,
+        leaves:
+          kind === "delete"
+            ? d.leaves.filter((l) => l.id !== action.id)
+            : d.leaves.map((l) =>
+                l.id === action.id ? { ...l, status: "Cancelled" } : l,
+              ),
+      }))
+    ) {
+      setAction(null);
+      toast.success(
+        kind === "delete"
+          ? "Leave request deleted."
+          : "Leave cancelled. Balance and attendance updated.",
+      );
+    }
   }
   return (
     <>
       <PageHeading
         title="Leave"
-        description="Submit leave requests and approve or reject them."
+        description="Submit, review, edit, or cancel employee leave."
       >
-        <Button onClick={() => setOpen(true)}>
+        <Link className="outline-link" href="/configuration?section=attendance">
+          <Settings2 size={16} />
+          Leave settings
+        </Link>
+        <Button onClick={() => setEdit("new")}>
           <Plus size={16} />
           Request leave
         </Button>
@@ -190,35 +309,25 @@ export function LeavePage() {
           tone="peach"
         />
         <Metric
-          label="Approved days this year"
-          value={data.leaves
-            .filter((l) => l.status === "Approved")
-            .reduce(
-              (s, l) =>
-                s +
-                Math.max(
-                  0,
-                  daysBetween(
-                    l.start < `${year}-01-01` ? `${year}-01-01` : l.start,
-                    l.end > `${year}-12-31` ? `${year}-12-31` : l.end,
-                  ),
-                ),
-              0,
-            )}
-          detail={`${year} · Across all employees`}
+          label="Paid days used this year"
+          value={data.employees.reduce(
+            (s, e) => s + usedLeave(data, e.id, today().slice(0, 4)),
+            0,
+          )}
+          detail="Approved paid leave across all employees"
           icon={<CircleCheck size={19} />}
           tone="green"
         />
         <Metric
-          label="Annual allowance"
-          value="24 days"
-          detail="Per employee · All leave types combined"
+          label="Annual paid allowance"
+          value={`${data.config.attendance.annualLeaveDays} days`}
+          detail="Calendar days per employee"
           icon={<Umbrella size={19} />}
         />
       </div>
       <Panel
         title="Leave requests"
-        description="Review leave dates, reasons, and status."
+        description="Changes update attendance, calendar entries, and draft payroll calculations."
       >
         <div className="table-toolbar">
           <SearchInput value={search} onChange={setSearch} />
@@ -226,7 +335,13 @@ export function LeavePage() {
             label="Request status"
             value={status}
             onChange={setStatus}
-            options={["All requests", "Pending", "Approved", "Rejected"]}
+            options={[
+              "All requests",
+              "Pending",
+              "Approved",
+              "Rejected",
+              "Cancelled",
+            ]}
           />
         </div>
         <Table>
@@ -238,22 +353,27 @@ export function LeavePage() {
               <TableHead>Days</TableHead>
               <TableHead>Reason</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Review</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filtered.map((l, i) => {
-              const e = data.employees.find((e) => e.id === l.employeeId);
+              const e = data.employees.find((e) => e.id === l.employeeId)!;
               return (
                 <TableRow key={l.id}>
                   <TableCell>
-                    <Person
-                      name={e?.name ?? "Former employee"}
-                      subtitle={e?.department}
-                      index={i}
-                    />
+                    <Person name={e.name} subtitle={e.department} index={i} />
                   </TableCell>
-                  <TableCell>{l.type}</TableCell>
+                  <TableCell>
+                    {l.type}
+                    <span className="person-subtitle">
+                      {data.config.attendance.leaveTypes.find(
+                        (t) => t.id === l.typeId,
+                      )?.paid
+                        ? "Paid"
+                        : "Unpaid"}
+                    </span>
+                  </TableCell>
                   <TableCell>
                     <div className="date-range">
                       <span>{prettyDate(l.start)}</span>
@@ -270,28 +390,62 @@ export function LeavePage() {
                     <Status value={l.status} />
                   </TableCell>
                   <TableCell>
-                    {l.status === "Pending" ? (
-                      <div className="row-actions">
+                    <div className="row-actions">
+                      {l.status === "Pending" && (
+                        <>
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            aria-label={`Approve ${e.name}`}
+                            onClick={() => decide(l.id, true)}
+                          >
+                            <Check size={16} />
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            aria-label={`Reject ${e.name}`}
+                            onClick={() =>
+                              setAction({ id: l.id, kind: "reject" })
+                            }
+                          >
+                            <X size={16} />
+                          </Button>
+                        </>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Edit leave for ${e.name}`}
+                        onClick={() =>
+                          l.status === "Approved"
+                            ? setAction({ id: l.id, kind: "edit" })
+                            : setEdit(l)
+                        }
+                      >
+                        <Pencil size={15} />
+                      </Button>
+                      {["Pending", "Approved"].includes(l.status) && (
                         <Button
-                          variant="outline"
+                          variant="ghost"
                           size="icon"
-                          aria-label={`Approve ${e?.name}`}
-                          onClick={() => decide(l.id, true)}
+                          aria-label={`Cancel leave for ${e.name}`}
+                          onClick={() =>
+                            setAction({ id: l.id, kind: "cancel" })
+                          }
                         >
-                          <Check size={16} />
+                          <RotateCcw size={15} />
                         </Button>
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          aria-label={`Reject ${e?.name}`}
-                          onClick={() => setReject(l.id)}
-                        >
-                          <X size={16} />
-                        </Button>
-                      </div>
-                    ) : (
-                      <span className="muted text-sm">Reviewed</span>
-                    )}
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Delete leave for ${e.name}`}
+                        onClick={() => setAction({ id: l.id, kind: "delete" })}
+                      >
+                        <Trash2 size={15} />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               );
@@ -301,22 +455,37 @@ export function LeavePage() {
         {!filtered.length && <Empty title="No requests in this view" />}
       </Panel>
       <Panel
-        title={`${year} leave balances`}
-        description="Each employee has 24 leave days per year."
+        title="Leave balances"
+        description="Approved paid days and days reserved by pending requests."
+        action={
+          <Input
+            className="config-number"
+            aria-label="Leave balance year"
+            type="number"
+            min="1900"
+            max="9998"
+            step="1"
+            value={year}
+            onChange={(e) => setYear(e.target.value)}
+          />
+        }
       >
         <div className="balances-grid">
           {active.map((e, i) => {
             const used = usedLeave(data, e.id, year);
+            const reserved = reservedLeave(data, e.id, year);
             return (
               <div className="balance-item" key={e.id}>
                 <Person
                   name={e.name}
-                  subtitle={`${used} used · ${Math.max(0, 24 - used)} remaining`}
+                  subtitle={`${used} used · ${Math.max(0, data.config.attendance.annualLeaveDays - reserved)} available`}
                   index={i}
                 />
                 <div className="balance-track">
                   <span
-                    style={{ width: `${Math.min(100, (used / 24) * 100)}%` }}
+                    style={{
+                      width: `${data.config.attendance.annualLeaveDays ? Math.min(100, (used / data.config.attendance.annualLeaveDays) * 100) : 0}%`,
+                    }}
                   />
                 </div>
               </div>
@@ -325,30 +494,51 @@ export function LeavePage() {
         </div>
       </Panel>
       <Modal
-        open={open}
-        onOpenChange={setOpen}
-        title="Request leave"
-        description="Choose an employee and enter the leave dates."
+        open={!!edit}
+        onOpenChange={(v) => !v && setEdit(null)}
+        title={edit === "new" ? "Request leave" : "Edit leave request"}
+        description="Choose an employee, leave type, and dates."
       >
-        {open && <LeaveForm close={() => setOpen(false)} />}
+        {edit && (
+          <LeaveForm
+            request={edit === "new" ? undefined : edit}
+            close={() => setEdit(null)}
+          />
+        )}
       </Modal>
       <Modal
-        open={reject !== null}
-        onOpenChange={(v) => {
-          if (!v) setReject(null);
-        }}
-        title="Reject this request?"
-        description="The request will be marked as rejected and its reserved days released."
+        open={!!action}
+        onOpenChange={(v) => !v && setAction(null)}
+        title={
+          action?.kind === "edit"
+            ? "Edit approved leave?"
+            : action?.kind === "delete"
+              ? "Delete leave request?"
+              : action?.kind === "cancel"
+                ? "Cancel this leave?"
+                : "Reject this request?"
+        }
+        description={
+          action?.kind === "edit"
+            ? "Saving your edits will require a new approval. The previous approval is kept if you close the form without saving."
+            : "Leave balances, attendance, calendar entries, and draft payroll will reflect this change."
+        }
       >
         <div className="form-actions">
-          <Button variant="outline" onClick={() => setReject(null)}>
-            Cancel
+          <Button variant="outline" onClick={() => setAction(null)}>
+            Keep request
           </Button>
           <Button
-            variant="destructive"
-            onClick={() => reject && decide(reject, false)}
+            variant={action?.kind === "edit" ? "default" : "destructive"}
+            onClick={applyAction}
           >
-            Reject request
+            {action?.kind === "edit"
+              ? "Continue editing"
+              : action?.kind === "delete"
+                ? "Delete request"
+                : action?.kind === "cancel"
+                  ? "Cancel leave"
+                  : "Reject request"}
           </Button>
         </div>
       </Modal>

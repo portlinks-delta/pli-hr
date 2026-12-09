@@ -24,7 +24,8 @@ import {
   asDate,
   attendanceFor,
   compactMoney,
-  departments,
+  departmentNames,
+  isEmployed,
   downloadCSV,
   monthLabel,
   payrollTotal,
@@ -35,9 +36,12 @@ import {
 
 export function Dashboard() {
   const { data, update } = useHR();
+  const departments = departmentNames(data);
   const day = today();
   const [selected, setSelected] = useState<Date | undefined>(asDate(day));
-  const active = data.employees.filter((e) => e.status === "Active");
+  const active = data.employees.filter(
+    (e) => e.status === "Active" && isEmployed(e, day),
+  );
   const present = active.filter((e) =>
     ["Present", "Remote"].includes(attendanceFor(data, e.id, day)),
   ).length;
@@ -64,7 +68,9 @@ export function Dashboard() {
   const stops = counts.reduce<{ values: string[]; position: number }>(
     (acc, n, i) => {
       const end = acc.position + (total ? (n / total) * 100 : 0);
-      acc.values.push(`${`var(--chart-${i + 1})`} ${acc.position}% ${end}%`);
+      acc.values.push(
+        `${`var(--chart-${(i % 5) + 1})`} ${acc.position}% ${end}%`,
+      );
       acc.position = end;
       return acc;
     },
@@ -74,12 +80,17 @@ export function Dashboard() {
     const l = data.leaves.find((l) => l.id === id)!;
     const error = approve ? validateLeave(data, l, true) : "";
     if (error) return toast.error(error);
-    update((d) => ({
-      ...d,
-      leaves: d.leaves.map((l) =>
-        l.id === id ? { ...l, status: approve ? "Approved" : "Rejected" } : l,
-      ),
-    }));
+    if (
+      !update((d) => ({
+        ...d,
+        leaves: d.leaves.map((l) =>
+          l.id === id && l.status === "Pending"
+            ? { ...l, status: approve ? "Approved" : "Rejected" }
+            : l,
+        ),
+      }))
+    )
+      return;
     toast.success(approve ? "Leave approved." : "Request declined.");
   }
   return (
@@ -249,7 +260,7 @@ export function Dashboard() {
               {departments.map((d, i) => (
                 <div key={d}>
                   <span>
-                    <i style={{ background: `var(--chart-${i + 1})` }} />
+                    <i style={{ background: `var(--chart-${(i % 5) + 1})` }} />
                     {d}
                   </span>
                   <strong>
