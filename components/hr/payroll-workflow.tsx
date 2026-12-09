@@ -344,6 +344,59 @@ export function PayrollPage() {
     )
       toast.success("Payroll draft created.");
   }
+  function syncAttendance() {
+    if (!validMonth(month)) return toast.error("Choose a valid payroll month.");
+    if (!run) {
+      create();
+      return;
+    }
+    if (run.status !== "Draft")
+      return toast.error("Reopen this payroll before syncing attendance.");
+    if (
+      update((d) => {
+        const current = d.payrolls.find((p) => p.id === run.id);
+        if (!current || current.status !== "Draft")
+          throw new Error("Only draft runs can sync attendance.");
+        const fresh = makePayroll(d, current.month);
+        return {
+          ...d,
+          payrolls: d.payrolls.map((p) =>
+            p.id === run.id
+              ? {
+                  ...fresh,
+                  id: current.id,
+                  reopened: current.reopened,
+                  rows: fresh.rows.map((r) => {
+                    const prev = current.rows.find(
+                      (old) => old.employeeId === r.employeeId,
+                    );
+                    if (!prev) return r;
+                    return {
+                      ...r,
+                      bonus: prev.bonus,
+                      overtimeHours: prev.overtimeHours ?? 0,
+                      overtimePay: prev.overtimePay ?? 0,
+                      customValues: r.customValues ?? prev.customValues,
+                    };
+                  }),
+                }
+              : p,
+          ),
+        };
+      })
+    ) {
+      toast.success("Attendance synced into payroll.");
+    }
+  }
+  const monthWorkDays = validMonth(month) ? workingDates(data, month).length : 0;
+  const missingEntriesCount =
+    run?.rows.reduce((s, r) => s + (r.missingDates?.length ?? 0), 0) ?? 0;
+  const totalUnpaidDays =
+    run?.rows.reduce((s, r) => s + (r.unpaidDays ?? 0), 0) ?? 0;
+  const step1Done =
+    !!run && (run.status === "Finalized" || (!stale && missingEntriesCount === 0));
+  const step2Done = !!run && (run.status === "Finalized" || issues.length === 0);
+  const step3Done = run?.status === "Finalized";
   function apply() {
     if (!run || !action) return;
     const saved = update((d) => {
@@ -515,6 +568,66 @@ export function PayrollPage() {
           )}
         </div>
       </div>
+      <div className="payroll-stepper" aria-label="Payroll workflow steps">
+        <div className={`payroll-step ${step1Done ? "done" : "current"}`}>
+          <span className="payroll-step-num">1</span>
+          <div>
+            <strong>Sync attendance</strong>
+            <small>
+              {!run
+                ? `${monthWorkDays} working days in ${validMonth(month) ? monthLabel(month) : "month"}`
+                : stale
+                  ? "Attendance changed · click Sync"
+                  : missingEntriesCount > 0
+                    ? `${missingEntriesCount} missing entries`
+                    : `${monthWorkDays} working days synced`}
+            </small>
+          </div>
+          {(!run || run.status === "Draft") && (
+            <Button
+              type="button"
+              size="sm"
+              variant={stale || !run ? "default" : "outline"}
+              onClick={syncAttendance}
+            >
+              <RefreshCw size={14} />
+              Sync attendance into payroll
+            </Button>
+          )}
+        </div>
+        <div
+          className={`payroll-step ${
+            step3Done ? "done" : step1Done ? "current" : ""
+          }`}
+        >
+          <span className="payroll-step-num">2</span>
+          <div>
+            <strong>Review salaries</strong>
+            <small>
+              {run
+                ? `${run.rows.length} employees · ${totalUnpaidDays} unpaid days`
+                : "Create or sync draft first"}
+            </small>
+          </div>
+        </div>
+        <div
+          className={`payroll-step ${
+            step3Done ? "done" : step2Done ? "current" : ""
+          }`}
+        >
+          <span className="payroll-step-num">3</span>
+          <div>
+            <strong>Finalize & pay</strong>
+            <small>
+              {step3Done
+                ? "Payslips generated"
+                : run
+                  ? "Bank transfer · Prototype"
+                  : "Pending review"}
+            </small>
+          </div>
+        </div>
+      </div>
       <div className="metrics-grid three-metrics">
         <Metric
           label="Net payroll"
@@ -669,6 +782,35 @@ export function PayrollPage() {
             <div className="payroll-total">
               <span>Total net payroll · {run.rows.length} employees</span>
               <strong>{money(payrollTotal(run))}</strong>
+            </div>
+            <div className="payout-summary-card">
+              <div>
+                <strong>
+                  {run.status === "Finalized"
+                    ? "Payout finalized · Payslips ready"
+                    : "Prototype payout summary"}
+                </strong>
+                <p className="muted text-sm">
+                  Bank transfer (Prototype) · Payday{" "}
+                  {run.payDate ? prettyDate(run.payDate) : "End of month"} ·{" "}
+                  {run.rows.length} employees
+                </p>
+              </div>
+              <div className="heading-actions">
+                {run.status === "Finalized" ? (
+                  <Link className="primary-link" href="/payslips">
+                    View & print payslips
+                  </Link>
+                ) : (
+                  <Button
+                    disabled={issues.length > 0}
+                    onClick={() => setAction("finalize")}
+                  >
+                    <CircleCheck size={16} />
+                    Finalize & pay
+                  </Button>
+                )}
+              </div>
             </div>
           </>
         ) : (

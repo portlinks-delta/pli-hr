@@ -3237,6 +3237,224 @@ input[type="checkbox"] {
   align-items: center;
   white-space: nowrap;
 }
+.quick-punch-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 16px 20px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+.quick-punch-info {
+  display: grid;
+  gap: 4px;
+}
+.quick-punch-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.quick-punch-title strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.quick-punch-status {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.quick-punch-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.attendance-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 11px 18px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  font-size: 13px;
+}
+.attendance-summary-counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  color: var(--muted-foreground);
+}
+.attendance-summary-counts strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.attendance-sync-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--success);
+  font-weight: 500;
+}
+.attendance-table [data-slot="table-head"] {
+  height: 36px;
+  padding: 0 12px;
+}
+.attendance-table [data-slot="table-cell"] {
+  padding: 8px 12px;
+  height: 48px;
+}
+.attendance-table [data-slot="table-cell"]:first-child,
+.attendance-table [data-slot="table-head"]:first-child {
+  padding-left: 16px;
+}
+.attendance-table [data-slot="table-cell"]:last-child,
+.attendance-table [data-slot="table-head"]:last-child {
+  padding-right: 16px;
+}
+.attendance-table .row-actions {
+  align-items: center;
+  gap: 6px;
+}
+.attendance-table .row-actions [data-slot="button"] {
+  width: 30px;
+  height: 28px;
+  min-height: 28px;
+  color: var(--foreground);
+  border-color: var(--border);
+  background: var(--card);
+}
+.attendance-table .row-actions [data-slot="button"]:hover:not(:disabled) {
+  background: var(--muted);
+}
+.inline-status-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--card);
+}
+.quick-status-pill {
+  min-width: 30px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--foreground);
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.quick-status-pill:hover:not(:disabled) {
+  background: var(--muted);
+}
+.quick-status-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.quick-status-pill.present.active {
+  background: var(--success-soft);
+  color: var(--success);
+  box-shadow: inset 0 0 0 1px var(--success);
+}
+.quick-status-pill.remote.active {
+  background: var(--primary-soft);
+  color: var(--link);
+  box-shadow: inset 0 0 0 1px var(--link);
+}
+.quick-status-pill.absent.active {
+  background: var(--danger-soft);
+  color: var(--destructive);
+  box-shadow: inset 0 0 0 1px var(--destructive);
+}
+.payroll-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.payroll-step {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+.payroll-step > div {
+  flex: 1;
+  min-width: 120px;
+  display: grid;
+  gap: 2px;
+}
+.payroll-step strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.payroll-step small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.payroll-step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+.payroll-step.current {
+  border-color: var(--pli-gold);
+}
+.payroll-step.current .payroll-step-num {
+  background: var(--pli-gold);
+  color: var(--gold-ink);
+}
+.payroll-step.done .payroll-step-num {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.payout-summary-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 16px 20px;
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--background);
+}
+.payout-summary-card strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+  margin-bottom: 3px;
+}
 @media (max-width: 760px) {
   .dropdown-list-heading {
     align-items: flex-start;
@@ -3255,5 +3473,14 @@ input[type="checkbox"] {
   .shift-toolbar {
     width: 100%;
     justify-content: space-between;
+  }
+  .quick-punch-card,
+  .attendance-summary-strip,
+  .payout-summary-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .payroll-stepper {
+    grid-template-columns: 1fr;
   }
 }

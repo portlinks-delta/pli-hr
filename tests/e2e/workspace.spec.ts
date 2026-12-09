@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { seedData } from "../../lib/hr";
+import { seedData, lastMonth, workingDates } from "../../lib/hr";
 
 test("PLI dark mode works across pages and is saved after reload", async ({
   page,
@@ -370,4 +370,80 @@ test("mobile navigation, layouts, and settings work", async ({ page }) => {
   await expect(
     page.getByRole("textbox", { name: "Company name", exact: true }),
   ).toHaveValue("PLI Test Company");
+});
+
+test("quick check-in, inline attendance pills, and 3-step payroll sync prototype work end-to-end", async ({
+  page,
+}) => {
+  await page.goto("/attendance");
+  await expect(
+    page.getByText("Mark attendance for today", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Quick punch shift", exact: true })
+    .selectOption("shift-10-7");
+  await page.getByRole("button", { name: "Check in", exact: true }).click();
+  await page.getByRole("button", { name: "Check out", exact: true }).click();
+  await page.screenshot({
+    path: "artifacts/pli-attendance-quick.png",
+    fullPage: true,
+    animations: "disabled",
+  });
+
+  const data = seedData();
+  const day = workingDates(data, lastMonth()).at(-1)!;
+  await page.goto("/payroll");
+  await page.getByRole("button", { name: "Reopen payroll", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Reopen payroll", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Sync attendance into payroll", exact: true })
+    .click();
+  const initialBasic = await page
+    .getByRole("row")
+    .filter({ hasText: "Aarav Sharma" })
+    .locator("td")
+    .nth(2)
+    .innerText();
+
+  await page.goto(`/attendance?date=${day}`);
+  await page
+    .getByRole("button", { name: "Mark Aarav Sharma Absent", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("row")
+      .filter({ hasText: "Aarav Sharma" })
+      .getByText("Absent", { exact: true }),
+  ).toBeVisible();
+
+  await page.goto("/payroll");
+  await expect(
+    page.getByText("Attendance changed · click Sync", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Sync attendance into payroll", exact: true })
+    .click();
+  const updatedBasic = await page
+    .getByRole("row")
+    .filter({ hasText: "Aarav Sharma" })
+    .locator("td")
+    .nth(2)
+    .innerText();
+  expect(updatedBasic).not.toBe(initialBasic);
+  await page.getByRole("button", { name: "Finalize & pay", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Finalize payroll", exact: true })
+    .click();
+  await expect(
+    page.getByText("Payout finalized · Payslips ready", { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "artifacts/pli-payroll-stepper.png",
+    fullPage: true,
+    animations: "disabled",
+  });
 });

@@ -9,10 +9,10 @@ import {
   Trash2,
   ListChecks,
   Settings2,
-  Clock3,
-  Laptop,
-  UserX,
-  Umbrella,
+  LogIn,
+  LogOut,
+  ArrowRight,
+  CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,6 @@ import { CheckField } from "./configuration";
 import {
   PageHeading,
   Panel,
-  Metric,
   Person,
   SearchInput,
   FilterSelect,
@@ -69,6 +68,7 @@ import {
   validDate,
   validMonth,
   validTime,
+  workingDates,
   type AttendanceStatus,
 } from "@/lib/hr";
 
@@ -582,6 +582,10 @@ export function AttendancePage() {
   const [timingFilter, setTimingFilter] = useState("all");
   const [selected, setSelected] = useState<string[]>([]);
   const [employeeFilter, setEmployeeFilter] = useState("all");
+  const [quickEmployeeId, setQuickEmployeeId] = useState(
+    () => data.employees.find((e) => isEmployed(e, today()))?.id ?? "",
+  );
+  const [quickTimingId, setQuickTimingId] = useState(() => timings[0]?.id ?? "");
   const [edit, setEdit] = useState<
     { employeeId: string; date: string } | "new" | null
   >(null);
@@ -590,6 +594,101 @@ export function AttendancePage() {
     date: string;
   } | null>(null);
   const [bulk, setBulk] = useState(false);
+  function currentISTTime() {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date());
+    const h = parts.find((p) => p.type === "hour")?.value ?? "09";
+    const m = parts.find((p) => p.type === "minute")?.value ?? "00";
+    return `${h === "24" ? "00" : h}:${m}`;
+  }
+  function quickMarkStatus(
+    employeeId: string,
+    nextStatus: AttendanceStatus,
+    shiftId?: string,
+    customCheckIn?: string,
+  ) {
+    if (date > today()) return toast.error("Future attendance cannot be marked.");
+    if (!isWorkingDay(data, date))
+      return toast.error("Sunday and holidays are non-working days.");
+    if (attendanceFor(data, employeeId, date) === "On leave")
+      return toast.error("This employee has approved leave on this date.");
+    const existing = data.attendance.find(
+      (a) => a.employeeId === employeeId && a.date === date,
+    );
+    const fieldError = customValuesError(
+      data,
+      "attendance",
+      existing?.customValues ?? {},
+      existing?.customValues ?? {},
+    );
+    if (fieldError) {
+      setEdit({ employeeId, date });
+      return toast.info("Complete required extra fields for this record.");
+    }
+    const shift =
+      timings.find((t) => t.id === (shiftId ?? existing?.timingId)) ?? timings[0];
+    const checkIn =
+      customCheckIn ??
+      (existing?.checkIn && timeMinutes(existing.checkIn) < timeMinutes(shift.end)
+        ? existing.checkIn
+        : shift.start);
+    if (
+      update((d) => ({
+        ...d,
+        attendance: [
+          ...d.attendance.filter(
+            (a) => !(a.employeeId === employeeId && a.date === date),
+          ),
+          {
+            employeeId,
+            date,
+            status: nextStatus,
+            ...(nextStatus !== "Absent"
+              ? { timingId: shift.id, checkIn, checkOut: shift.end }
+              : {}),
+            note: existing?.note ?? "",
+            customValues: existing?.customValues ?? {},
+          },
+        ],
+      }))
+    ) {
+      const empName = data.employees.find((e) => e.id === employeeId)?.name ?? "Employee";
+      toast.success(
+        nextStatus === "Absent"
+          ? `${empName} marked Absent.`
+          : `${empName} marked ${nextStatus} (${shift.label}).`,
+      );
+    }
+  }
+  function quickPunch(action: "in" | "out") {
+    const emp = data.employees.find((e) => e.id === quickEmployeeId);
+    if (!emp || !isEmployed(emp, date))
+      return toast.error("Choose an active employee for this date.");
+    const shift = timings.find((t) => t.id === quickTimingId) ?? timings[0];
+    if (!shift) return;
+    if (action === "in") {
+      const nowTime = currentISTTime();
+      const nowMins = timeMinutes(nowTime);
+      const startMins = timeMinutes(shift.start);
+      const endMins = timeMinutes(shift.end);
+      const punchTime =
+        nowMins >= startMins && nowMins < endMins ? nowTime : shift.start;
+      quickMarkStatus(emp.id, "Present", shift.id, punchTime);
+      return;
+    }
+    const existing = data.attendance.find(
+      (a) => a.employeeId === emp.id && a.date === date,
+    );
+    const inTime =
+      existing?.checkIn && timeMinutes(existing.checkIn) < timeMinutes(shift.end)
+        ? existing.checkIn
+        : shift.start;
+    quickMarkStatus(emp.id, "Present", shift.id, inTime);
+  }
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (validDate(params.get("date"))) setDate(params.get("date")!);
@@ -634,6 +733,51 @@ export function AttendancePage() {
     day <= today() &&
     isWorkingDay(data, day) &&
     attendanceFor(data, id, day) !== "On leave";
+  const syncMonth = mode === "daily" ? date.slice(0, 7) : month;
+  const syncWorkingDays = validMonth(syncMonth)
+    ? workingDates(data, syncMonth).filter((day) => day <= today())
+    : [];
+  const syncRequiredTotal = data.employees.reduce(
+    (sum, e) => sum + syncWorkingDays.filter((day) => isEmployed(e, day)).length,
+    0,
+  );
+  const syncRecordedTotal = data.employees.reduce(
+    (sum, e) =>
+      sum +
+      syncWorkingDays.filter(
+        (day) => isEmployed(e, day) && attendanceFor(data, e.id, day) !== "Unmarked",
+      ).length,
+    0,
+  );
+  const quickEmp =
+    eligible.find((e) => e.id === quickEmployeeId) ?? eligible[0];
+  const quickRecord = quickEmp
+    ? data.attendance.find((a) => a.employeeId === quickEmp.id && a.date === date)
+    : undefined;
+  const quickStatus = quickEmp
+    ? attendanceFor(data, quickEmp.id, date)
+    : "Unmarked";
+  const quickShift =
+    timings.find((t) => t.id === (quickRecord?.timingId ?? quickTimingId)) ??
+    timings[0];
+  const quickPunctuality =
+    quickStatus === "Present" || quickStatus === "Remote"
+      ? attendancePunctuality(
+          { status: quickStatus, checkIn: quickRecord?.checkIn ?? quickShift?.start },
+          quickShift,
+        )
+      : null;
+  const quickWorkMins =
+    quickStatus === "Present" || quickStatus === "Remote"
+      ? attendanceWorkMinutes(
+          {
+            status: quickStatus,
+            checkIn: quickRecord?.checkIn ?? quickShift?.start,
+            checkOut: quickShift?.end,
+          },
+          quickShift,
+        )
+      : null;
   function exportData() {
     const exportDays =
       mode === "daily" ? [date] : days.filter((day) => isWorkingDay(data, day));
@@ -702,11 +846,11 @@ export function AttendancePage() {
     <>
       <PageHeading
         title="Attendance"
-        description="Record daily attendance or fill missing entries for a month."
+        description="Track Mon–Sat attendance and sync directly into salary payouts."
       >
         <Link className="outline-link" href="/configuration?section=attendance">
           <Settings2 size={16} />
-          Attendance settings
+          Settings
         </Link>
         <Button variant="outline" onClick={exportData}>
           <Download size={16} />
@@ -718,39 +862,124 @@ export function AttendancePage() {
         </Button>
       </PageHeading>
       {mode === "daily" && (
-        <div className="metrics-grid">
-          <Metric
-            label="In the office"
-            value={count("Present")}
-            detail="Employees marked present"
-            icon={<Clock3 size={19} />}
-            tone="green"
-          />
-          <Metric
-            label="Working remotely"
-            value={count("Remote")}
-            detail="Employees marked remote"
-            icon={<Laptop size={19} />}
-            tone="blue"
-          />
-          <Metric
-            label="Absent"
-            value={count("Absent")}
-            detail="Employees marked absent"
-            icon={<UserX size={19} />}
-            tone="peach"
-          />
-          <Metric
-            label="On leave"
-            value={count("On leave")}
-            detail="Approved paid or unpaid leave"
-            icon={<Umbrella size={19} />}
-          />
+        <div className="quick-punch-card">
+          <div className="quick-punch-info">
+            <div className="quick-punch-title">
+              <strong>
+                {date === today()
+                  ? "Mark attendance for today"
+                  : `Quick punch · ${prettyDate(date)}`}
+              </strong>
+              {quickStatus !== "Unmarked" ? (
+                <span className="quick-punch-status">
+                  <Status value={quickStatus} />
+                  {quickPunctuality && (
+                    <span
+                      className={`punctuality-badge ${
+                        quickPunctuality.label === "Late" ? "late" : "on-time"
+                      }`}
+                    >
+                      {quickPunctuality.label === "Late"
+                        ? `Late (${quickPunctuality.lateMinutes}m)`
+                        : "On time"}
+                    </span>
+                  )}
+                  {quickWorkMins !== null && (
+                    <span className="muted text-sm">
+                      1h break · {formatDuration(quickWorkMins)} work
+                    </span>
+                  )}
+                </span>
+              ) : (
+                <span className="muted text-sm">Not marked yet</span>
+              )}
+            </div>
+            <p className="muted text-sm">
+              Mon–Sat shift check-in & check-out (9h shift − 1h break = 8h net work).
+            </p>
+          </div>
+          <div className="quick-punch-controls">
+            <FilterSelect
+              label="Quick punch employee"
+              value={quickEmp?.id ?? ""}
+              onChange={(id) => {
+                setQuickEmployeeId(id);
+                const rec = data.attendance.find(
+                  (a) => a.employeeId === id && a.date === date,
+                );
+                if (rec?.timingId) setQuickTimingId(rec.timingId);
+              }}
+              options={
+                eligible.length
+                  ? eligible.map((e) => ({ value: e.id, label: e.name }))
+                  : [{ value: "", label: "No eligible staff" }]
+              }
+            />
+            <FilterSelect
+              label="Quick punch shift"
+              value={quickTimingId}
+              onChange={setQuickTimingId}
+              options={timings.map((t) => ({ value: t.id, label: t.label }))}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                !quickEmp ||
+                date > today() ||
+                !isWorkingDay(data, date) ||
+                quickStatus === "On leave"
+              }
+              onClick={() => quickPunch("in")}
+            >
+              <LogIn size={16} />
+              Check in
+            </Button>
+            <Button
+              type="button"
+              disabled={
+                !quickEmp ||
+                date > today() ||
+                !isWorkingDay(data, date) ||
+                quickStatus === "On leave"
+              }
+              onClick={() => quickPunch("out")}
+            >
+              <LogOut size={16} />
+              Check out
+            </Button>
+          </div>
         </div>
       )}
+      <div className="attendance-summary-strip">
+        <div className="attendance-summary-counts">
+          <span>
+            <strong>{count("Present")}</strong> Present
+          </span>
+          <span>
+            <strong>{count("Remote")}</strong> Remote
+          </span>
+          <span>
+            <strong>{count("Absent")}</strong> Absent
+          </span>
+          <span>
+            <strong>{count("On leave")}</strong> On leave
+          </span>
+        </div>
+        <div className="attendance-sync-status">
+          <CheckCircle2 size={15} />
+          <span>
+            Payroll sync ({syncMonth}): {syncRecordedTotal} / {syncRequiredTotal}{" "}
+            working entries recorded
+          </span>
+          <Link className="text-link" href="/payroll">
+            Run payroll <ArrowRight size={14} className="inline" />
+          </Link>
+        </div>
+      </div>
       <Panel
         title={mode === "daily" ? "Daily attendance" : "Monthly attendance"}
-        description="Approved leave is synced automatically. Missing working days must be filled before payroll is finalized."
+        description="Approved leave syncs automatically. Unpaid absences prorate salary in Payroll."
         action={
           mode === "daily" ? (
             <DatePicker
@@ -770,27 +999,23 @@ export function AttendancePage() {
         }
       >
         <div className="table-toolbar">
-          <div className="view-switch">
-            <Button
-              variant={mode === "daily" ? "secondary" : "ghost"}
-              onClick={() => setMode("daily")}
-            >
-              Daily
-            </Button>
-            <Button
-              variant={mode === "monthly" ? "secondary" : "ghost"}
-              onClick={() => setMode("monthly")}
-            >
-              Monthly
-            </Button>
+          <div className="filter-group">
+            <div className="view-switch">
+              <Button
+                variant={mode === "daily" ? "secondary" : "ghost"}
+                onClick={() => setMode("daily")}
+              >
+                Daily
+              </Button>
+              <Button
+                variant={mode === "monthly" ? "secondary" : "ghost"}
+                onClick={() => setMode("monthly")}
+              >
+                Monthly
+              </Button>
+            </div>
+            <SearchInput value={search} onChange={setSearch} />
           </div>
-          <Button variant="outline" onClick={() => setBulk(true)}>
-            <ListChecks size={16} />
-            Bulk mark attendance
-          </Button>
-        </div>
-        <div className="table-toolbar">
-          <SearchInput value={search} onChange={setSearch} />
           <div className="filter-group">
             <FilterSelect
               label="Attendance department"
@@ -818,6 +1043,10 @@ export function AttendancePage() {
                 ...data.employees.map((e) => ({ value: e.id, label: e.name })),
               ]}
             />
+            <Button variant="outline" onClick={() => setBulk(true)}>
+              <ListChecks size={16} />
+              Bulk mark attendance
+            </Button>
           </div>
         </div>
         {mode === "daily" && (date > today() || !isWorkingDay(data, date)) && (
@@ -829,7 +1058,7 @@ export function AttendancePage() {
                 : "Non-working day. Attendance is not required."}
           </p>
         )}
-        <Table>
+        <Table className="attendance-table">
           <TableHeader>
             <TableRow>
               <TableHead>
@@ -850,11 +1079,10 @@ export function AttendancePage() {
               <TableHead>Employee</TableHead>
               {mode === "daily" ? (
                 <>
-                  <TableHead>Department</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Timing</TableHead>
+                  <TableHead>Shift & Hours</TableHead>
                   <TableHead>Note</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="text-right">Quick Mark & Actions</TableHead>
                 </>
               ) : (
                 days.map((day) => (
@@ -889,11 +1117,14 @@ export function AttendancePage() {
                     />
                   </TableCell>
                   <TableCell>
-                    <Person name={e.name} subtitle={e.code ?? e.id} index={i} />
+                    <Person
+                      name={e.name}
+                      subtitle={`${e.code ?? e.id} · ${e.department}`}
+                      index={i}
+                    />
                   </TableCell>
                   {mode === "daily" ? (
                     <>
-                      <TableCell>{e.department}</TableCell>
                       <TableCell>
                         <Status value={status} />
                       </TableCell>
@@ -963,9 +1194,36 @@ export function AttendancePage() {
                             </Link>
                           ) : (
                             <>
+                              <div
+                                className="inline-status-pills"
+                                role="group"
+                                aria-label={`Quick mark ${e.name}`}
+                              >
+                                {(["Present", "Remote", "Absent"] as const).map(
+                                  (choice) => (
+                                    <button
+                                      key={choice}
+                                      type="button"
+                                      title={choice}
+                                      disabled={!canEdit(e.id, date)}
+                                      aria-label={`Mark ${e.name} ${choice}`}
+                                      aria-pressed={status === choice}
+                                      className={`quick-status-pill ${choice.toLowerCase()} ${
+                                        status === choice ? "active" : ""
+                                      }`}
+                                      onClick={() =>
+                                        quickMarkStatus(e.id, choice)
+                                      }
+                                    >
+                                      {choice[0]}
+                                    </button>
+                                  ),
+                                )}
+                              </div>
                               <Button
                                 variant="outline"
                                 size="icon"
+                                title="Edit attendance"
                                 disabled={!canEdit(e.id, date)}
                                 aria-label={`Edit attendance for ${e.name}`}
                                 onClick={() =>
@@ -975,8 +1233,9 @@ export function AttendancePage() {
                                 <Pencil size={15} />
                               </Button>
                               <Button
-                                variant="ghost"
+                                variant="outline"
                                 size="icon"
+                                title="Clear attendance"
                                 disabled={!record || date > today()}
                                 aria-label={`Clear attendance for ${e.name}`}
                                 onClick={() =>
