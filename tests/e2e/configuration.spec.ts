@@ -56,7 +56,11 @@ test('shared dropdowns and custom fields work across employees, attendance, payr
   await page.goto('/configuration'); await page.getByRole('button', { name: 'Add department', exact: true }).click(); await page.getByRole('textbox', { name: 'Department name', exact: true }).fill('Operations'); await page.getByRole('button', { name: 'Save department', exact: true }).click();
   await createList(page, 'Work sites', ['Main office', 'Client site']);
   await page.getByRole('button',{name:'Move Client site up',exact:true}).click(); expect((await saved(page)).dropdownLists[0].options[0].label).toBe('Client site');
-  await createField(page, 'Assigned site', 'employee', 'Work sites', true);
+  await page.getByRole('button', { name: 'Assign to form', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Assigned field label', exact: true }).fill('Assigned site');
+  await page.getByRole('checkbox', { name: 'Required when saving a record', exact: true }).check();
+  await page.getByRole('button', { name: 'Add to form', exact: true }).click();
+  await expect(page.getByText('Shown in: Employee profiles (Assigned site).', { exact: true })).toBeVisible();
   await createField(page, 'Work site', 'attendance', 'Work sites', true);
   await createField(page, 'Pay reference', 'payroll', 'Work sites', true);
   await page.goto('/employees'); await page.getByRole('button', { name: 'Edit Aarav Sharma', exact: true }).click();

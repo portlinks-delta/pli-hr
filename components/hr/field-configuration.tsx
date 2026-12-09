@@ -272,11 +272,37 @@ export function DropdownListsPanel({ initialList }: { initialList?: string }) {
   );
   const [editList, setEditList] = useState<DropdownList | null>(null);
   const [editOption, setEditOption] = useState<DropdownOption | null>(null);
+  const [assignField, setAssignField] = useState<CustomField | null>(null);
   const [remove, setRemove] = useState<{
     kind: "list" | "option";
     id: string;
   } | null>(null);
   const list = data.dropdownLists.find((l) => l.id === selected);
+  const linkedFields = list
+    ? data.customFields.filter((f) => f.listId === list.id)
+    : [];
+  function saveAssignedField(e: FormEvent) {
+    e.preventDefault();
+    if (!assignField || !list) return;
+    if (!list.options.some((o) => o.active))
+      return toast.error("Add at least one active option before assigning this list.");
+    const field: CustomField = {
+      ...assignField,
+      label: assignField.label.trim(),
+      type: "dropdown",
+      listId: list.id,
+    };
+    if (
+      update((d) => ({
+        ...d,
+        customFields: [...d.customFields, field],
+      }))
+    ) {
+      setAssignField(null);
+      const areaLabel = areas.find((a) => a.value === field.scope)?.label;
+      toast.success(`Added "${field.label}" to ${areaLabel}.`);
+    }
+  }
   function saveList(e: FormEvent) {
     e.preventDefault();
     if (!editList) return;
@@ -413,6 +439,22 @@ export function DropdownListsPanel({ initialList }: { initialList?: string }) {
                   </p>
                 </div>
                 <div className="heading-actions">
+                  <Button
+                    variant="outline"
+                    disabled={!list.options.some((o) => o.active)}
+                    onClick={() =>
+                      setAssignField({
+                        id: crypto.randomUUID(),
+                        label: list.name,
+                        scope: "employee",
+                        type: "dropdown",
+                        required: false,
+                        listId: list.id,
+                      })
+                    }
+                  >
+                    Assign to form
+                  </Button>
                   <Button variant="outline" onClick={() => setEditList(list)}>
                     Rename list
                   </Button>
@@ -436,6 +478,16 @@ export function DropdownListsPanel({ initialList }: { initialList?: string }) {
                   </Button>
                 </div>
               </div>
+              <p className="info-notice">
+                {linkedFields.length
+                  ? `Shown in: ${linkedFields
+                      .map(
+                        (f) =>
+                          `${areas.find((a) => a.value === f.scope)?.label} (${f.label})`,
+                      )
+                      .join(", ")}.`
+                  : "Not assigned to any form yet. Add at least one option, then click Assign to form to show this dropdown in Employees, Attendance, or Payroll."}
+              </p>
               <div className="config-records">
                 {list.options.map((option, i) => (
                   <div className="config-record" key={option.id}>
@@ -591,6 +643,54 @@ export function DropdownListsPanel({ initialList }: { initialList?: string }) {
                 Cancel
               </Button>
               <Button type="submit">Save option</Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+      <Modal
+        open={!!assignField}
+        onOpenChange={(v) => !v && setAssignField(null)}
+        title="Assign dropdown to a form"
+        description="Create a dropdown field using this list so it appears under Extra details."
+      >
+        {assignField && (
+          <form className="form-stack" onSubmit={saveAssignedField}>
+            <Field label="Field label">
+              <Input
+                aria-label="Assigned field label"
+                required
+                maxLength={100}
+                value={assignField.label}
+                onChange={(e) =>
+                  setAssignField({ ...assignField, label: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Area">
+              <FilterSelect
+                label="Assigned field area"
+                value={assignField.scope}
+                onChange={(scope) =>
+                  setAssignField({
+                    ...assignField,
+                    scope: scope as FieldScope,
+                  })
+                }
+                options={areas}
+              />
+            </Field>
+            <CheckField
+              label="Required when saving a record"
+              checked={assignField.required}
+              onChange={(required) =>
+                setAssignField({ ...assignField, required })
+              }
+            />
+            <div className="form-actions">
+              <Button variant="outline" onClick={() => setAssignField(null)}>
+                Cancel
+              </Button>
+              <Button type="submit">Add to form</Button>
             </div>
           </form>
         )}
