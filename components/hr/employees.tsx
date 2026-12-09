@@ -396,17 +396,17 @@ export function Employees() {
                   employees: d.employees.map((e) =>
                     e.id === archive?.id
                       ? {
-                          ...e,
-                          status: e.status === "Active" ? "Archived" : "Active",
-                          lastDay:
-                            e.status === "Active"
-                              ? e.joined > today()
-                                ? ""
-                                : e.lastDay && e.lastDay < today()
-                                  ? e.lastDay
-                                  : today()
-                              : "",
-                        }
+                        ...e,
+                        status: e.status === "Active" ? "Archived" : "Active",
+                        lastDay:
+                          e.status === "Active"
+                            ? e.joined > today()
+                              ? ""
+                              : e.lastDay && e.lastDay < today()
+                                ? e.lastDay
+                                : today()
+                            : "",
+                      }
                       : e,
                   ),
                 }))

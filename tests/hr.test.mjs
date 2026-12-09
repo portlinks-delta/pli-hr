@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assertValidData, migrateData, workingDates, payday, payrollIssues, payrollSourceKey, customValuesError, customSnapshot, fieldValueLabel, deleteCustomField, dropdownOptionUsage, normalizeNames, deleteEmployee } from '../lib/hr.ts';
+import { assertValidData, migrateData, workingDates, payday, payrollIssues, payrollSourceKey, customValuesError, customSnapshot, fieldValueLabel, deleteCustomField, dropdownOptionUsage, normalizeNames, deleteEmployee, PLI_ATTENDANCE_TIMINGS, attendanceTimingFor, attendancePunctuality, attendanceWorkMinutes, formatDuration, asDate } from '../lib/hr.ts';
 import {
   seedData,
   netPay,
@@ -112,7 +112,7 @@ test("approved leave overrides attendance while pending requests do not", () => 
 
 function oneEmployee() {
   const data = seedData();
-  data.employees = [{ ...data.employees[0], joined: '2020-01-01', salary: 22000, allowance: 2200, deduction: 1100, componentValues: { 'pay-allowance': 2200, 'pay-deduction': 1100 } }];
+  data.employees = [{ ...data.employees[0], joined: '2020-01-01', salary: 26000, allowance: 2600, deduction: 1300, componentValues: { 'pay-allowance': 2600, 'pay-deduction': 1300 } }];
   data.payrolls = []; data.leaves = []; data.events = []; data.attendance = [];
   data.attendance = workingDates(data, '2026-06').map(date => ({ employeeId: data.employees[0].id, date, status: 'Present', customValues: {} }));
   return data;
@@ -129,31 +129,33 @@ test('version 3 seed and normalized data satisfy the complete storage contract',
   const data = seedData(); assert.equal(data.version, 3); assert.doesNotThrow(() => assertValidData(data));
   assert.equal(payrollSourceKey(normalizeNames(data), '2026-06'), payrollSourceKey(normalizeNames(normalizeNames(data)), '2026-06'));
 });
-test('working days exclude configured weekends and holidays', () => {
-  const data = oneEmployee(); assert.equal(workingDates(data, '2026-06').length, 22);
+test('working days include Monday through Saturday and exclude Sunday and holidays', () => {
+  const data = oneEmployee();
+  assert.deepEqual(data.config.attendance.workdays, [1, 2, 3, 4, 5, 6]);
+  assert.equal(workingDates(data, '2026-06').length, 26);
   data.events = [{ id: 'holiday', title: 'Holiday', date: '2026-06-01', category: 'Holiday', description: '' }];
-  assert.equal(workingDates(data, '2026-06').length, 21);
+  assert.equal(workingDates(data, '2026-06').length, 25);
   data.config.attendance.workdays = [1]; assert.equal(workingDates(data, '2026-06').length, 4);
 });
 test('joining and last working dates prorate basic and recurring earnings', () => {
   const data = oneEmployee(); data.employees[0].joined = '2026-06-16';
   const row = makePayroll(data, '2026-06').rows[0];
-  assert.equal(row.paidDays, 11); assert.equal(row.salary, 11000); assert.equal(row.allowance, 1100); assert.equal(netPay(row), 11000);
+  assert.equal(row.paidDays, 13); assert.equal(row.salary, 13000); assert.equal(row.allowance, 1300); assert.equal(netPay(row), 13000);
   data.employees[0].joined = '2020-01-01'; data.employees[0].lastDay = '2026-06-15'; data.employees[0].status = 'Archived';
-  assert.equal(makePayroll(data, '2026-06').rows[0].paidDays, 11);
+  assert.equal(makePayroll(data, '2026-06').rows[0].paidDays, 13);
 });
 test('absences and unpaid leave reduce pay while paid leave remains paid', () => {
   const data = oneEmployee(); data.attendance.find(a => a.date === '2026-06-02').status = 'Absent';
   data.leaves = [request({ id: 'paid', typeId: 'leave-annual', start: '2026-06-03', end: '2026-06-03', status: 'Approved' }), request({ id: 'unpaid', type: 'Unpaid', typeId: 'leave-unpaid', start: '2026-06-04', end: '2026-06-04', status: 'Approved' })];
   const row = makePayroll(data, '2026-06').rows[0];
-  assert.equal(row.paidDays, 20); assert.equal(row.unpaidDays, 2); assert.equal(row.salary, 20000); assert.equal(netPay(row), 20900);
+  assert.equal(row.paidDays, 24); assert.equal(row.unpaidDays, 2); assert.equal(row.salary, 24000); assert.equal(netPay(row), 25100);
 });
 test('percentage items use basic salary and overtime contributes to net pay', () => {
   const data = oneEmployee(); data.config.payroll.items.push({ id: 'percent', name: 'Percentage deduction', kind: 'deduction', method: 'percent', value: 5, active: true }); data.employees[0].componentValues.percent = 5;
   data.config.payroll.overtimeEnabled = true; data.config.payroll.overtimeRate = 150;
   const run = makePayroll(data, '2026-06'); const row = run.rows[0];
-  assert.equal(row.deduction, 2200); assert.equal(netPay(row), 22000);
-  row.overtimeHours = 2; row.overtimePay = 300; assert.equal(netPay(row), 22300);
+  assert.equal(row.deduction, 2600); assert.equal(netPay(row), 26000);
+  row.overtimeHours = 2; row.overtimePay = 300; assert.equal(netPay(row), 26300);
   assert.deepEqual(payrollIssues(data, run), []);
 });
 test('missing attendance and changed source data block finalization', () => {
@@ -165,9 +167,9 @@ test('missing attendance and changed source data block finalization', () => {
   const recalculated = makePayroll(data, '2026-06'); assert.deepEqual(payrollIssues(data, recalculated), []);
 });
 test('payday moves to the previous working day', () => {
-  const data = oneEmployee(); assert.equal(payday(data, '2026-05'), '2026-05-29');
-  data.events.push({ id: 'holiday', title: 'Holiday', date: '2026-05-29', category: 'Holiday', description: '' });
-  assert.equal(payday(data, '2026-05'), '2026-05-28');
+  const data = oneEmployee(); assert.equal(payday(data, '2026-05'), '2026-05-30');
+  data.events.push({ id: 'holiday', title: 'Holiday', date: '2026-05-30', category: 'Holiday', description: '' });
+  assert.equal(payday(data, '2026-05'), '2026-05-29');
 });
 test('required fields apply to their own area and inactive selections remain readable', () => {
   const data = withFields();
@@ -213,4 +215,30 @@ test('backup validation rejects dangling references, duplicate IDs, and inconsis
   const duplicate = structuredClone(data); duplicate.employees.push(structuredClone(duplicate.employees[0])); assert.throws(() => migrateData(duplicate), /Duplicate employee/);
   const wrongScope = structuredClone(data); wrongScope.employees[0].customValues['field-attendance'] = 'main'; assert.throws(() => migrateData(wrongScope), /custom field/);
   const totals = oneEmployee(); totals.payrolls = [makePayroll(totals, '2026-06')]; totals.payrolls[0].rows[0].allowance++; assert.throws(() => migrateData(totals), /item totals/);
+});
+test('PLI attendance timings support all 3 shifts, 1h break / 8h net hours, and Saturday backfill migration', () => {
+  const data = seedData();
+  assert.deepEqual(data.config.attendance.timings.map(t => `${t.start}-${t.end}`), ['08:00-17:00', '09:00-18:00', '10:00-19:00']);
+  const seededShifts = new Set(data.attendance.filter(a => a.timingId).map(a => a.timingId));
+  assert.deepEqual([...seededShifts].sort(), ['shift-10-7', 'shift-8-5', 'shift-9-6']);
+  const legacy = structuredClone(data);
+  legacy.config.attendance.workdays = [1, 2, 3, 4, 5];
+  delete legacy.config.attendance.sixDayWeekApplied;
+  legacy.attendance = legacy.attendance.filter(a => asDate(a.date).getDay() !== 6);
+  const migrated = migrateData(legacy);
+  assert.deepEqual(migrated.config.attendance.workdays, [1, 2, 3, 4, 5, 6]);
+  assert.equal(migrated.config.attendance.sixDayWeekApplied, true);
+  assert.ok(migrated.attendance.some(a => asDate(a.date).getDay() === 6));
+  migrated.config.attendance.workdays = [1, 2, 3, 4, 5];
+  assert.deepEqual(migrateData(migrated).config.attendance.workdays, [1, 2, 3, 4, 5]);
+  const shift8 = PLI_ATTENDANCE_TIMINGS[0];
+  assert.deepEqual(attendancePunctuality({ status: 'Present', checkIn: '08:00' }, shift8), { label: 'On time', lateMinutes: 0 });
+  assert.deepEqual(attendancePunctuality({ status: 'Remote', checkIn: '08:20' }, shift8), { label: 'Late', lateMinutes: 20 });
+  assert.equal(attendancePunctuality({ status: 'Absent', checkIn: '08:20' }, shift8), null);
+  assert.equal(attendanceWorkMinutes({ status: 'Present', checkIn: '08:00', checkOut: '17:00' }, shift8), 480);
+  assert.equal(formatDuration(attendanceWorkMinutes({ status: 'Present', checkIn: '08:15', checkOut: '17:00' }, shift8)), '7h 45m');
+  assert.equal(attendanceTimingFor(migrated, { timingId: 'shift-10-7' }).start, '10:00');
+  const invalidTiming = structuredClone(data);
+  invalidTiming.config.attendance.timings[0].end = '07:00';
+  assert.throws(() => migrateData(invalidTiming), /attendance timings/);
 });

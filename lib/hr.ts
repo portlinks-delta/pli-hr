@@ -9,6 +9,7 @@ import {
   setupItems,
   defaultConfig,
   makePayroll,
+  PLI_ATTENDANCE_TIMINGS,
   type Employee,
   type HRData,
 } from "./domain.ts";
@@ -97,19 +98,29 @@ export function seedData(): HRData {
   for (let back = 119; back >= 0; back--) {
     const day = new Date(now);
     day.setDate(day.getDate() - back);
-    if (day.getDay() === 0 || day.getDay() === 6) continue;
-    employees.forEach((e, i) =>
+    if (day.getDay() === 0) continue;
+    employees.forEach((e, i) => {
+      const status =
+        (i + back) % 13 === 0
+          ? "Absent"
+          : (i + back) % 5 === 0
+            ? "Remote"
+            : "Present";
+      const shift = PLI_ATTENDANCE_TIMINGS[(i + back) % PLI_ATTENDANCE_TIMINGS.length];
+      const isLate = status !== "Absent" && (i + back) % 7 === 0;
       data.attendance.push({
         employeeId: e.id,
         date: dateKey(day),
-        status:
-          (i + back) % 13 === 0
-            ? "Absent"
-            : (i + back) % 5 === 0
-              ? "Remote"
-              : "Present",
-      }),
-    );
+        status,
+        ...(status !== "Absent"
+          ? {
+              timingId: shift.id,
+              checkIn: isLate ? shift.start.replace(":00", ":15") : shift.start,
+              checkOut: shift.end,
+            }
+          : {}),
+      });
+    });
   }
   const offset = (n: number) => {
     const d = new Date(now);

@@ -20,9 +20,16 @@ import { CheckField, LeaveTypes, SalaryItems } from "./configuration";
 import { EventForm } from "./calendar-page";
 import {
   downloadText,
+  formatDuration,
+  formatTime12h,
   migrateData,
+  PLI_ATTENDANCE_TIMINGS,
+  PLI_BREAK_MINUTES,
   prettyDate,
+  timeMinutes,
   today,
+  validTime,
+  type AttendanceTiming,
   type CompanyEvent,
   type HRData,
 } from "@/lib/hr";
@@ -101,8 +108,15 @@ function CompanySettings() {
 export function AttendanceSettings() {
   const { data, update } = useHR();
   const [form, setForm] = useState(data.config.attendance);
+  const [timings, setTimings] = useState<AttendanceTiming[]>(
+    data.config.attendance.timings,
+  );
+  const [timingError, setTimingError] = useState("");
   const [edit, setEdit] = useState<CompanyEvent | "new" | null>(null);
   const [remove, setRemove] = useState<CompanyEvent | null>(null);
+  useEffect(() => {
+    setTimings(data.config.attendance.timings);
+  }, [data.config.attendance.timings]);
   function save(e: FormEvent) {
     e.preventDefault();
     if (
@@ -121,6 +135,106 @@ export function AttendanceSettings() {
       toast.success(
         "Attendance settings saved. Recalculate affected payroll drafts to apply the changes.",
       );
+  }
+  function addTiming() {
+    setTimingError("");
+    const start = "11:00";
+    const end = "20:00";
+    setTimings((prev) => [
+      ...prev,
+      {
+        id: `shift-${crypto.randomUUID().slice(0, 8)}`,
+        label: `${formatTime12h(start)} – ${formatTime12h(end)}`,
+        start,
+        end,
+      },
+    ]);
+  }
+  function removeTiming(id: string) {
+    if (timings.length <= 1) {
+      return setTimingError("Keep at least one shift timing.");
+    }
+    const usedCount = data.attendance.filter((a) => a.timingId === id).length;
+    if (usedCount > 0) {
+      return setTimingError(
+        `This shift has ${usedCount} saved attendance records and cannot be deleted.`,
+      );
+    }
+    setTimingError("");
+    setTimings((prev) => prev.filter((t) => t.id !== id));
+  }
+  function updateTiming(
+    id: string,
+    patch: Partial<Pick<AttendanceTiming, "label" | "start" | "end">>,
+  ) {
+    setTimingError("");
+    setTimings((prev) =>
+      prev.map((t) => {
+        if (t.id !== id) return t;
+        const next = { ...t, ...patch };
+        const autoPrev = `${formatTime12h(t.start)} – ${formatTime12h(t.end)}`;
+        if (
+          patch.label === undefined &&
+          (t.label === autoPrev || !t.label.trim()) &&
+          validTime(next.start) &&
+          validTime(next.end)
+        ) {
+          next.label = `${formatTime12h(next.start)} – ${formatTime12h(next.end)}`;
+        }
+        return next;
+      }),
+    );
+  }
+  function saveTimings(e: FormEvent) {
+    e.preventDefault();
+    const cleaned = timings.map((t) => ({ ...t, label: t.label.trim() }));
+    if (
+      cleaned.some(
+        (t) =>
+          !t.label ||
+          !validTime(t.start) ||
+          !validTime(t.end) ||
+          timeMinutes(t.end) <= timeMinutes(t.start),
+      )
+    ) {
+      return setTimingError(
+        "Each shift needs a name and an end time after its start time.",
+      );
+    }
+    if (
+      update((d) => ({
+        ...d,
+        config: {
+          ...d.config,
+          attendance: {
+            ...d.config.attendance,
+            timings: cleaned,
+          },
+        },
+      }))
+    ) {
+      setTimingError("");
+      toast.success("Shift timings saved.");
+    }
+  }
+  function resetTimings() {
+    const defaults = structuredClone(PLI_ATTENDANCE_TIMINGS);
+    setTimings(defaults);
+    setTimingError("");
+    if (
+      update((d) => ({
+        ...d,
+        config: {
+          ...d.config,
+          attendance: {
+            ...d.config.attendance,
+            timings: defaults,
+          },
+        },
+      }))
+    ) {
+      toast.success("Shift timings reset to PLI defaults.");
+    }
   }
   return (
     <>
@@ -177,6 +291,98 @@ export function AttendanceSettings() {
           </p>
           <div className="form-actions">
             <Button type="submit">Save attendance settings</Button>
+          </div>
+        </form>
+      </Panel>
+      <Panel
+        title="Shift timings"
+        description="Configure the attendance shift options shown across Attendance. Total 9-hour shifts include a 1-hour break (8h net working hours)."
+        action={
+          <div className="heading-actions">
+            <Button type="button" variant="outline" onClick={addTiming}>
+              <Plus size={16} />
+              Add shift timing
+            </Button>
+            <Button type="button" variant="outline" onClick={resetTimings}>
+              <RotateCcw size={16} />
+              Reset to PLI defaults
+            </Button>
+          </div>
+        }
+      >
+        <form className="settings-form form-stack" onSubmit={saveTimings}>
+          <div className="timing-config-list">
+            {timings.map((timing, index) => {
+              const netMinutes =
+                validTime(timing.start) && validTime(timing.end)
+                  ? Math.max(
+                      0,
+                      timeMinutes(timing.end) -
+                        timeMinutes(timing.start) -
+                        PLI_BREAK_MINUTES,
+                    )
+                  : 0;
+              return (
+                <div className="timing-config-row" key={timing.id}>
+                  <Field label={`Shift ${index + 1} label`}>
+                    <Input
+                      aria-label={`Shift ${index + 1} label`}
+                      required
+                      maxLength={80}
+                      value={timing.label}
+                      onChange={(e) =>
+                        updateTiming(timing.id, { label: e.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field label="Start time">
+                    <Input
+                      aria-label={`Shift ${index + 1} start time`}
+                      type="time"
+                      required
+                      value={timing.start}
+                      onChange={(e) =>
+                        updateTiming(timing.id, { start: e.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field label="End time">
+                    <Input
+                      aria-label={`Shift ${index + 1} end time`}
+                      type="time"
+                      required
+                      value={timing.end}
+                      onChange={(e) =>
+                        updateTiming(timing.id, { end: e.target.value })
+                      }
+                    />
+                  </Field>
+                  <div className="timing-row-actions">
+                    <span className="timing-break-note muted text-sm">
+                      1h break · {formatDuration(netMinutes)} work
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      disabled={timings.length <= 1}
+                      aria-label={`Delete shift ${timing.label}`}
+                      onClick={() => removeTiming(timing.id)}
+                    >
+                      <Trash2 size={16} />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {timingError && (
+            <p role="alert" className="form-error">
+              {timingError}
+            </p>
+          )}
+          <div className="form-actions">
+            <Button type="submit">Save shift timings</Button>
           </div>
         </form>
       </Panel>

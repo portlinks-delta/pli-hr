@@ -30,11 +30,25 @@ export type LeaveType = {
   paid: boolean;
   active: boolean;
 };
+export type AttendanceTiming = {
+  id: string;
+  label: string;
+  start: string;
+  end: string;
+};
+export const PLI_ATTENDANCE_TIMINGS: AttendanceTiming[] = [
+  { id: "shift-8-5", label: "8:00 AM – 5:00 PM", start: "08:00", end: "17:00" },
+  { id: "shift-9-6", label: "9:00 AM – 6:00 PM", start: "09:00", end: "18:00" },
+  { id: "shift-10-7", label: "10:00 AM – 7:00 PM", start: "10:00", end: "19:00" },
+];
 export type Configuration = {
   attendance: {
     workdays: number[];
     annualLeaveDays: number;
     leaveTypes: LeaveType[];
+    timings: AttendanceTiming[];
+    defaultTimingId?: string;
+    sixDayWeekApplied?: boolean;
   };
   payroll: {
     payday: number;
@@ -69,6 +83,9 @@ export type Attendance = {
   employeeId: string;
   date: string;
   status: AttendanceStatus;
+  timingId?: string;
+  checkIn?: string;
+  checkOut?: string;
   note?: string;
   customValues?: FieldValues;
 };
@@ -239,10 +256,78 @@ export function dateRange(start: string, end: string): string[] {
     return dateKey(d);
   });
 }
+export function validTime(s: unknown): s is string {
+  return typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+}
+export function timeMinutes(hhmm: string) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+}
+export function formatTime12h(hhmm: string) {
+  if (!validTime(hhmm)) return hhmm;
+  const [h, m] = hhmm.split(":").map(Number);
+  const suffix = h >= 12 ? "PM" : "AM";
+  const hour12 = h % 12 || 12;
+  return `${hour12}:${String(m).padStart(2, "0")} ${suffix}`;
+}
+export const PLI_BREAK_MINUTES = 60;
+export function attendanceTimingFor(
+  data: HRData,
+  record?: Pick<Attendance, "timingId" | "checkIn">,
+): AttendanceTiming {
+  const timings = data.config.attendance.timings?.length
+    ? data.config.attendance.timings
+    : PLI_ATTENDANCE_TIMINGS;
+  return (
+    timings.find((t) => t.id === record?.timingId) ??
+    (record?.checkIn
+      ? timings.find((t) => t.start === record.checkIn)
+      : undefined) ??
+    timings[0]
+  );
+}
+export function attendancePunctuality(
+  record?: { status: AttendanceStatus | "Unmarked"; checkIn?: string },
+  timing?: AttendanceTiming,
+): { label: "On time" | "Late"; lateMinutes: number } | null {
+  if (
+    !record ||
+    !["Present", "Remote"].includes(record.status) ||
+    !validTime(record.checkIn) ||
+    !timing ||
+    !validTime(timing.start)
+  )
+    return null;
+  const lateMinutes = timeMinutes(record.checkIn) - timeMinutes(timing.start);
+  return lateMinutes > 0
+    ? { label: "Late", lateMinutes }
+    : { label: "On time", lateMinutes: 0 };
+}
+export function attendanceWorkMinutes(
+  record?: {
+    status: AttendanceStatus | "Unmarked";
+    checkIn?: string;
+    checkOut?: string;
+  },
+  timing?: AttendanceTiming,
+): number | null {
+  if (!record || !["Present", "Remote"].includes(record.status) || !timing)
+    return null;
+  const checkIn = validTime(record.checkIn) ? record.checkIn : timing.start;
+  const checkOut = validTime(record.checkOut) ? record.checkOut : timing.end;
+  if (!validTime(checkIn) || !validTime(checkOut)) return null;
+  const span = timeMinutes(checkOut) - timeMinutes(checkIn);
+  return Math.max(0, span - PLI_BREAK_MINUTES);
+}
+export function formatDuration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
 export function defaultConfig(): Configuration {
   return {
     attendance: {
-      workdays: [1, 2, 3, 4, 5],
+      workdays: [1, 2, 3, 4, 5, 6],
       annualLeaveDays: 24,
       leaveTypes: [
         { id: "leave-annual", name: "Annual", paid: true, active: true },
@@ -250,6 +335,8 @@ export function defaultConfig(): Configuration {
         { id: "leave-personal", name: "Personal", paid: true, active: true },
         { id: "leave-unpaid", name: "Unpaid", paid: false, active: true },
       ],
+      timings: structuredClone(PLI_ATTENDANCE_TIMINGS),
+      sixDayWeekApplied: true,
     },
     payroll: {
       payday: 31,
@@ -480,7 +567,12 @@ export function payrollSourceKey(data: HRData, month: string) {
   // Exclude unrelated months and payroll edits when detecting stale drafts.
   const source = JSON.stringify({
     month,
-    config: data.config,
+    config: {
+      workdays: data.config.attendance.workdays,
+      annualLeaveDays: data.config.attendance.annualLeaveDays,
+      leaveTypes: data.config.attendance.leaveTypes,
+      payroll: data.config.payroll,
+    },
     company: data.settings.company,
     employees: data.employees.filter(
       (e) =>

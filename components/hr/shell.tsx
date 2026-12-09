@@ -33,8 +33,19 @@ import { Input } from "@/components/ui/input";
 import { useHR } from "./provider";
 import { Modal, Person } from "./shared";
 
-const navigation = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+const dashboardNav = {
+  href: "/",
+  label: "Dashboard",
+  icon: LayoutDashboard,
+};
+
+const configurationNav = {
+  href: "/configuration",
+  label: "Configuration",
+  icon: SlidersHorizontal,
+};
+
+const payrollNavigation = [
   { href: "/employees", label: "Employees", icon: Users },
   { href: "/attendance", label: "Attendance", icon: Clock3 },
   { href: "/leave", label: "Leave", icon: Umbrella },
@@ -42,8 +53,9 @@ const navigation = [
   { href: "/payslips", label: "Payslips", icon: ReceiptText },
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/reports", label: "Reports", icon: ChartNoAxesCombined },
-  { href: "/configuration", label: "Configuration", icon: SlidersHorizontal },
 ];
+
+const navigation = [dashboardNav, ...payrollNavigation, configurationNav];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
@@ -51,9 +63,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { resolvedTheme, setTheme } = useTheme();
   const dark = resolvedTheme === "dark";
   const [mobile, setMobile] = useState(false);
+  const [payrollOpen, setPayrollOpen] = useState(true);
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState("");
   const pending = data.leaves.filter((l) => l.status === "Pending");
+  const payrollActive = payrollNavigation.some((n) => n.href === path);
   const pageName =
     navigation.find((n) => n.href === path)?.label ??
     (path === "/settings" ? "Settings" : "Page not found");
@@ -80,21 +94,70 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
         <nav aria-label="Main navigation">
-          {navigation.map((item) => (
-            <Link
-              href={item.href}
-              key={item.href}
-              onClick={() => setMobile(false)}
-              aria-current={path === item.href ? "page" : undefined}
-              className={`nav-link ${path === item.href ? "active" : ""}`}
+          <Link
+            href={dashboardNav.href}
+            onClick={() => setMobile(false)}
+            aria-current={path === dashboardNav.href ? "page" : undefined}
+            className={`nav-link ${path === dashboardNav.href ? "active" : ""}`}
+          >
+            <dashboardNav.icon size={19} />
+            <span>{dashboardNav.label}</span>
+          </Link>
+
+          <div className="nav-group">
+            <button
+              type="button"
+              aria-label="Payroll"
+              aria-expanded={payrollOpen}
+              aria-controls="payroll-submenu"
+              onClick={() => setPayrollOpen((open) => !open)}
+              className={`nav-link nav-group-toggle ${
+                payrollActive ? (payrollOpen ? "has-active" : "active") : ""
+              }`}
             >
-              <item.icon size={19} />
-              <span>{item.label}</span>
-              {item.href === "/leave" && pending.length > 0 && (
+              <Wallet size={19} />
+              <span>Payroll</span>
+              {!payrollOpen && pending.length > 0 && (
                 <span className="nav-count">{pending.length}</span>
               )}
-            </Link>
-          ))}
+              <ChevronDown
+                size={16}
+                className={`nav-chevron ${payrollOpen ? "open" : ""}`}
+              />
+            </button>
+
+            {payrollOpen && (
+              <div id="payroll-submenu" className="nav-submenu">
+                {payrollNavigation.map((item) => (
+                  <Link
+                    href={item.href}
+                    key={item.href}
+                    onClick={() => setMobile(false)}
+                    aria-current={path === item.href ? "page" : undefined}
+                    className={`nav-link nav-sublink ${
+                      path === item.href ? "active" : ""
+                    }`}
+                  >
+                    <item.icon size={17} />
+                    <span>{item.label}</span>
+                    {item.href === "/leave" && pending.length > 0 && (
+                      <span className="nav-count">{pending.length}</span>
+                    )}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <Link
+            href={configurationNav.href}
+            onClick={() => setMobile(false)}
+            aria-current={path === configurationNav.href ? "page" : undefined}
+            className={`nav-link ${path === configurationNav.href ? "active" : ""}`}
+          >
+            <configurationNav.icon size={19} />
+            <span>{configurationNav.label}</span>
+          </Link>
         </nav>
         <div className="sidebar-bottom">
           <Link

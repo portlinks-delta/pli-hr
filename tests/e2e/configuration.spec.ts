@@ -35,7 +35,14 @@ async function recalculate(page: Page) { await page.getByRole('button', { name: 
 
 test('configuration is separate and old settings links remain compatible', async ({ page }) => {
   await page.goto('/configuration');
-  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Configuration', exact: true })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(nav.getByRole('link', { name: 'Configuration', exact: true })).toBeVisible();
+  await expect(page.locator('#payroll-submenu').getByRole('link', { name: 'Configuration', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Payroll', exact: true }).click();
+  await expect(page.locator('#payroll-submenu')).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Configuration', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Payroll', exact: true }).click();
+  await expect(page.locator('#payroll-submenu')).toBeVisible();
   for (const section of ['Departments', 'Job titles', 'Locations', 'Dropdown lists', 'Custom fields', 'Attendance', 'Payroll']) { await page.getByRole('tab', { name: section, exact: true }).click(); await expect(page.getByRole('tab', { name: section, exact: true })).toHaveAttribute('aria-selected', 'true'); }
   await page.goto('/settings'); await expect(page.getByRole('tab')).toHaveCount(2);
   await page.goto('/settings?tab=attendance'); await expect(page).toHaveURL(/configuration\?section=attendance/);
@@ -142,4 +149,49 @@ test('configuration remains usable on mobile in dark mode', async ({ page }) => 
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/configuration'); await page.getByRole('button', { name: 'Switch to dark mode', exact: true }).click();
   for (const section of ['Departments', 'Dropdown lists', 'Custom fields', 'Attendance', 'Payroll']) { await page.getByRole('tab', { name: section, exact: true }).click(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
   await page.getByRole('tab', { name: 'Departments', exact: true }).click(); await page.screenshot({ path: 'artifacts/pli-configuration-mobile-dark.png', fullPage: true, animations: 'disabled' });
+});
+
+test('attendance shift timings are preconfigured, updatable in config, and drive punch-in with 1h break', async ({ page }) => {
+  const data = singleEmployee();
+  data.config.attendance.workdays = [1, 2, 3, 4, 5];
+  delete data.config.attendance.sixDayWeekApplied;
+  data.attendance = data.attendance.filter(a => new Date(`${a.date}T12:00:00`).getDay() !== 6);
+  await useData(page, data); const day = workingDates(singleEmployee(), lastMonth()).at(-1)!;
+  await page.goto('/configuration?section=attendance');
+  await expect(page.getByRole('textbox', { name: 'Shift 1 label', exact: true })).toHaveValue('8:00 AM – 5:00 PM');
+  await expect(page.getByRole('textbox', { name: 'Shift 2 label', exact: true })).toHaveValue('9:00 AM – 6:00 PM');
+  await expect(page.getByRole('textbox', { name: 'Shift 3 label', exact: true })).toHaveValue('10:00 AM – 7:00 PM');
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Saturday', exact: true })).toBeChecked();
+  await page.getByRole('button', { name: 'Add shift timing', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Shift 4 label', exact: true })).toHaveValue('11:00 AM – 8:00 PM');
+  await page.getByRole('button', { name: 'Save shift timings', exact: true }).click();
+  await page.goto(`/attendance?date=${day}`);
+  await expect(page.getByRole('combobox', { name: 'Filter shift timing', exact: true }).locator('option', { hasText: '11:00 AM – 8:00 PM' })).toHaveCount(1);
+  await page.goto('/configuration?section=attendance');
+  await page.getByRole('button', { name: 'Delete shift 11:00 AM – 8:00 PM', exact: true }).click();
+  await page.getByRole('button', { name: 'Save shift timings', exact: true }).click();
+  await page.getByLabel('Shift 1 start time', { exact: true }).fill('08:30');
+  await page.getByRole('button', { name: 'Save shift timings', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Shift 1 label', exact: true })).toHaveValue('8:30 AM – 5:00 PM');
+  await page.getByRole('button', { name: 'Reset to PLI defaults', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Shift 1 label', exact: true })).toHaveValue('8:00 AM – 5:00 PM');
+  await page.goto(`/attendance?date=${day}`);
+  await page.getByRole('button', { name: 'Edit attendance for Aarav Sharma', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Shift timing', exact: true }).selectOption('shift-10-7');
+  await expect(page.getByLabel('Punch-in time', { exact: true })).toHaveValue('10:00');
+  await expect(page.getByLabel('Check-out time', { exact: true })).toHaveValue('19:00');
+  await expect(page.getByLabel('Check-out time', { exact: true })).toHaveAttribute('readonly', '');
+  await expect(page.getByText('1h break · 8h net work', { exact: true })).toBeVisible();
+  await page.getByLabel('Punch-in time', { exact: true }).fill('10:15');
+  await expect(page.getByText('1h break · 7h 45m net work', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Save attendance', exact: true }).click();
+  const row = page.getByRole('row').filter({ hasText: 'Aarav Sharma' });
+  await expect(row.getByText('10:00 AM – 7:00 PM', { exact: true })).toBeVisible();
+  await expect(row.getByText('Late (15m)', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Monthly', exact: true }).click();
+  await page.getByLabel('Attendance month', { exact: true }).fill(lastMonth());
+  const firstSaturday = workingDates(singleEmployee(), lastMonth()).find(d => new Date(`${d}T12:00:00`).getDay() === 6)!;
+  const satDayNum = new Date(`${firstSaturday}T12:00:00`).getDate();
+  await expect(page.getByRole('button', { name: new RegExp(`Aarav Sharma, ${satDayNum} `) })).not.toHaveText('Off');
 });

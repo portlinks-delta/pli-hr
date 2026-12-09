@@ -1,11 +1,19 @@
 import {
+  asDate,
+  dateKey,
   defaultConfig,
   departments,
+  holidayOn,
+  isEmployed,
+  PLI_ATTENDANCE_TIMINGS,
   setupItems,
   setupId,
   normalizeNames,
+  timeMinutes,
+  today,
   validDate,
   validMonth,
+  validTime,
   type HRData,
   type SetupKind,
   type CustomField,
@@ -205,6 +213,75 @@ export function migrateData(input: unknown): HRData {
     ...p,
     company: p.company === "Bloom Technologies" ? "PLI" : p.company,
   }));
+  if (
+    !Array.isArray(data.config.attendance.timings) ||
+    !data.config.attendance.timings.length
+  ) {
+    data.config.attendance.timings = structuredClone(PLI_ATTENDANCE_TIMINGS);
+  }
+  if (!data.config.attendance.sixDayWeekApplied) {
+    if (
+      Array.isArray(data.config.attendance.workdays) &&
+      JSON.stringify([...data.config.attendance.workdays].sort()) === "[1,2,3,4,5]"
+    ) {
+      data.config.attendance.workdays = [1, 2, 3, 4, 5, 6];
+    }
+    if (
+      data.config.attendance.workdays.includes(6) &&
+      data.attendance.length > 0 &&
+      !data.attendance.some((a) => asDate(a.date).getDay() === 6)
+    ) {
+      const now = asDate(today());
+      const timings = data.config.attendance.timings;
+      const existing = new Set(
+        data.attendance.map((a) => `${a.employeeId}:${a.date}`),
+      );
+      for (let back = 119; back >= 0; back--) {
+        const day = new Date(now);
+        day.setDate(day.getDate() - back);
+        if (day.getDay() !== 6) continue;
+        const dKey = dateKey(day);
+        if (holidayOn(data, dKey)) continue;
+        data.employees.forEach((e, i) => {
+          if (!isEmployed(e, dKey) || existing.has(`${e.id}:${dKey}`)) return;
+          const onLeave = data.leaves.some(
+            (l) =>
+              l.employeeId === e.id &&
+              l.status === "Approved" &&
+              l.start <= dKey &&
+              l.end >= dKey,
+          );
+          if (onLeave) return;
+          const status =
+            (i + back) % 13 === 0
+              ? "Absent"
+              : (i + back) % 5 === 0
+                ? "Remote"
+                : "Present";
+          const shift = timings[(i + back) % timings.length];
+          const isLate = status !== "Absent" && (i + back) % 7 === 0;
+          const lateMinutes = timeMinutes(shift.start) + 15;
+          const lateTime = `${String(Math.floor(lateMinutes / 60)).padStart(2, "0")}:${String(lateMinutes % 60).padStart(2, "0")}`;
+          data.attendance.push({
+            employeeId: e.id,
+            date: dKey,
+            status,
+            ...(status !== "Absent"
+              ? {
+                  timingId: shift.id,
+                  checkIn:
+                    isLate && lateMinutes < timeMinutes(shift.end)
+                      ? lateTime
+                      : shift.start,
+                  checkOut: shift.end,
+                }
+              : {}),
+          });
+        });
+      }
+    }
+    data.config.attendance.sixDayWeekApplied = true;
+  }
   assertValidData(data);
   return normalizeNames(data);
 }
@@ -292,6 +369,25 @@ export function assertValidData(data: HRData) {
   unique(
     attendance.leaveTypes.map((t) => t.name.toLowerCase().trim()),
     "Duplicate leave type names.",
+  );
+  requireCondition(
+    Array.isArray(attendance.timings) &&
+      attendance.timings.length > 0 &&
+      attendance.timings.every(
+        (t) =>
+          record(t) &&
+          safeId(t.id) &&
+          text(t.label) &&
+          t.label.trim() &&
+          validTime(t.start) &&
+          validTime(t.end) &&
+          timeMinutes(t.end) > timeMinutes(t.start),
+      ),
+    "Invalid attendance timings. End time must be after start time.",
+  );
+  unique(
+    attendance.timings.map((t) => t.id),
+    "Duplicate attendance timing IDs.",
   );
   const pay = data.config.payroll;
   requireCondition(
@@ -462,6 +558,11 @@ export function assertValidData(data: HRData) {
         ids.has(a.employeeId) &&
         validDate(a.date) &&
         ["Present", "Remote", "Absent", "On leave"].includes(a.status) &&
+        (a.timingId === undefined || safeId(a.timingId)) &&
+        (a.checkIn === undefined || a.checkIn === "" || validTime(a.checkIn)) &&
+        (a.checkOut === undefined ||
+          a.checkOut === "" ||
+          validTime(a.checkOut)) &&
         (a.note === undefined || text(a.note)),
     ),
     "Invalid attendance record or employee reference.",
