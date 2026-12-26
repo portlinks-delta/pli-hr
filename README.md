@@ -23,7 +23,7 @@ Use the moon/sun button in the top bar to switch themes. Your preference is save
 - Finalized payslips keep the salary amounts recorded in that run. Open a payslip and choose Print / Save PDF.
 - Deduction amounts are illustrative. This demo does not calculate statutory taxes or make payments.
 - Each employee has 24 calendar days of leave per year, shared across all leave types. Pending requests reserve days; approved requests also appear in attendance and the calendar.
-- Company events can be added, edited, and deleted. Employee and payroll records can be exported as CSV.
+- Company events can be added, edited, and deleted. Employee and payroll records can be exported as Excel files. Imports accept Excel (.xlsx, .xls) and CSV.
 
 ## Checks
 

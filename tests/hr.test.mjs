@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assertValidData, migrateData, workingDates, payday, payrollIssues, payrollSourceKey, customValuesError, customSnapshot, fieldValueLabel, deleteCustomField, dropdownOptionUsage, normalizeNames, deleteEmployee, PLI_ATTENDANCE_TIMINGS, attendanceTimingFor, attendancePunctuality, attendanceWorkMinutes, formatDuration, asDate } from '../lib/hr.ts';
+import * as XLSX from "xlsx";
+import { attendanceRequestError, approveAttendanceRequest, rejectAttendanceRequest, loanPlan, loanSummary, documentFileError, fileSizeLabel, emptyCompanyProfile, cleanCompanyProfile, companyProfileErrors, assertValidData, migrateData, workingDates, payday, payrollIssues, payrollSourceKey, customValuesError, customSnapshot, fieldValueLabel, deleteCustomField, dropdownOptionUsage, normalizeNames, deleteEmployee, PLI_ATTENDANCE_TIMINGS, attendanceTimingFor, attendancePunctuality, attendanceWorkMinutes, formatDuration, asDate } from '../lib/hr.ts';
 import {
   seedData,
   netPay,
@@ -241,4 +242,335 @@ test('PLI attendance timings support all 3 shifts, 1h break / 8h net hours, and 
   const invalidTiming = structuredClone(data);
   invalidTiming.config.attendance.timings[0].end = '07:00';
   assert.throws(() => migrateData(invalidTiming), /attendance timings/);
+});
+
+/* ------------------------------- Bulk import ------------------------------- */
+import {
+  parseCSV,
+  buildExcel,
+  readImportFile,
+  attendanceTemplate,
+  employeeTemplate,
+  parseImportDate,
+  parseImportTime,
+  importEmployees,
+  importAttendance,
+  importPayrollAdjustments,
+  isWorkingDay as importIsWorkingDay,
+  assertValidData as importAssertValid,
+  normalizeNames as importNormalize,
+} from "../lib/hr.ts";
+
+test("CSV parser handles quotes, BOM, semicolons and the export formula guard", () => {
+  const t = parseCSV('\uFEFFName;Note\r\n"Shah, Ishita";"said ""hi"""\n\nA;\'-5\n');
+  assert.deepEqual(t.headers, ["Name", "Note"]);
+  assert.deepEqual(t.rows, [["Shah, Ishita", 'said "hi"'], ["A", "-5"]]);
+  assert.deepEqual(t.lines, [2, 4]);
+});
+
+test("import dates and times accept common biometric formats", () => {
+  assert.equal(parseImportDate("2026-12-05"), "2026-12-05");
+  assert.equal(parseImportDate("05/12/2026"), "2026-12-05");
+  assert.equal(parseImportDate("5-Dec-2026"), "2026-12-05");
+  assert.equal(parseImportDate("31/02/2026"), null);
+  assert.equal(parseImportTime("9:05 PM"), "21:05");
+  assert.equal(parseImportTime("12:10 am"), "00:10");
+  assert.equal(parseImportTime("09:05:33"), "09:05");
+  assert.equal(parseImportTime("25:00"), null);
+});
+
+test("employee import adds, updates by number, creates lists and reports errors", () => {
+  const data = seedData();
+  const first = data.employees[0];
+  const csv = [
+    "Employee number,Name,Email,Department,Job title,Location,Joining date,Basic salary",
+    `${first.code},,,,,,,99000`,
+    "EMP-900,New Person,new.person@example.com,Logistics,Driver,Pune,01/04/2026,30000",
+    `EMP-901,Dup Email,${first.email},,,,,20000`,
+    "EMP-902,No Salary,ns@example.com,,,,,",
+  ].join("\n");
+  const out = importEmployees(data, parseCSV(csv), "add-update");
+  assert.deepEqual(out.results.map((r) => r.action), ["update", "add", "error", "error"]);
+  const updated = out.data.employees.find((e) => e.id === first.id);
+  assert.equal(updated.salary, 99000);
+  assert.equal(updated.name, first.name);
+  const added = out.data.employees.find((e) => e.code === "EMP-900");
+  assert.equal(added.department, "Logistics");
+  assert.equal(added.joined, "2026-04-01");
+  assert.ok(out.data.lists.roles.some((r) => r.name === "Driver"));
+  assert.equal(data.employees.length + 1, out.data.employees.length);
+  importAssertValid(importNormalize(out.data));
+  const skipped = importEmployees(data, parseCSV(csv), "add-only");
+  assert.equal(skipped.results[0].action, "skip");
+});
+
+test("attendance import merges raw punches into one day and respects fill-missing mode", () => {
+  const data = seedData();
+  data.attendance = [];
+  data.leaves = [];
+  const e = data.employees.find((x) => x.status === "Active");
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  let day = d.toISOString().slice(0, 10);
+  while (!importIsWorkingDay(data, day)) {
+    d.setDate(d.getDate() - 1);
+    day = d.toISOString().slice(0, 10);
+  }
+  const num = String(Number(e.code.replace(/\D/g, "")));
+  const csv = [
+    "User ID,Date Time",
+    `${num},${day} 18:20:00`,
+    `${num},${day} 09:07:12`,
+    `${num},${day} 13:00:00`,
+    `UNKNOWN,${day} 09:00`,
+  ].join("\n");
+  const out = importAttendance(data, parseCSV(csv), "missing-only");
+  const rec = out.data.attendance.find((a) => a.employeeId === e.id && a.date === day);
+  assert.equal(rec.status, "Present");
+  assert.equal(rec.checkIn, "09:07");
+  assert.equal(rec.checkOut, "18:20");
+  assert.equal(rec.timingId, "shift-9-6");
+  assert.equal(out.results.filter((r) => r.action === "error").length, 1);
+  importAssertValid(out.data);
+  const again = importAttendance(out.data, parseCSV(csv), "missing-only");
+  assert.ok(again.results.some((r) => r.action === "skip"));
+  const absent = importAttendance(out.data, parseCSV(`Employee number,Date,Status\n${e.code},${day},A`), "overwrite");
+  assert.equal(absent.data.attendance.find((a) => a.employeeId === e.id && a.date === day).status, "Absent");
+});
+
+test("payroll adjustment import updates draft rows and rejects finalized runs", () => {
+  const data = seedData();
+  const finalized = data.payrolls[0];
+  const row = finalized.rows[0];
+  const csv = `Employee number,Bonus,Overtime hours\n${row.employeeCode},1500,4`;
+  assert.equal(importPayrollAdjustments(data, parseCSV(csv), finalized.month).results[0].action, "error");
+  data.payrolls[0] = { ...finalized, status: "Draft" };
+  data.config.payroll.overtimeEnabled = true;
+  const out = importPayrollAdjustments(data, parseCSV(csv + "\nNOPE,1,1"), finalized.month);
+  const r = out.data.payrolls[0].rows[0];
+  assert.equal(r.bonus, 1500);
+  assert.equal(r.overtimeHours, 4);
+  assert.equal(r.overtimePay, Math.round(4 * (r.overtimeRate ?? 0)));
+  assert.deepEqual(out.results.map((x) => x.action), ["update", "error"]);
+});
+test("company details are cleaned, checked, and optional in saved data", () => {
+  const data = seedData();
+  assert.equal(data.settings.profile, undefined);
+  assert.doesNotThrow(() => assertValidData(data));
+
+  const raw = emptyCompanyProfile();
+  assert.deepEqual(companyProfileErrors(raw), {});
+  Object.assign(raw, { pincode: "560 001", pan: "abcde1234f", tan: "abcd12345e", gstin: "29abcde1234f1z5", state: "Karnataka" });
+  raw.registrations.pf = { enabled: true, number: "kd/mal/0012345/000" };
+  raw.registrations.lwf = { enabled: false, number: "left over" };
+  const clean = cleanCompanyProfile(raw);
+  assert.equal(clean.pincode, "560001");
+  assert.equal(clean.registrations.pf.number, "KDMAL0012345000");
+  assert.equal(clean.registrations.lwf.number, "");
+  assert.deepEqual(companyProfileErrors(clean), {});
+
+  const key = payrollSourceKey(data, "2026-06");
+  data.settings.profile = clean;
+  assert.doesNotThrow(() => assertValidData(migrateData(JSON.parse(JSON.stringify(data)))));
+  assert.equal(payrollSourceKey(data, "2026-06"), key, "address changes must not make payroll drafts stale");
+
+  const bad = { ...clean, pincode: "012345", pan: "ABCDE12345", tan: "X", registrations: { ...clean.registrations, esic: { enabled: true, number: "123" }, pt: { enabled: true, number: "" } } };
+  assert.deepEqual(Object.keys(companyProfileErrors(bad)).sort(), ["esic", "pan", "pincode", "pt", "tan"]);
+  assert.match(companyProfileErrors({ ...clean, pan: "ZZZZZ1234F" }).gstin, /does not contain the PAN/);
+  assert.ok(companyProfileErrors({ ...clean, logo: "data:image/svg+xml;base64,AAAA" }).logo);
+  assert.throws(() => assertValidData({ ...data, settings: { ...data.settings, profile: bad } }));
+  assert.throws(() => assertValidData({ ...data, settings: { ...data.settings, profile: { pan: "" } } }), /Invalid company details/);
+});
+test("employee documents are optional, checked, and removed with the employee", () => {
+  const data = seedData();
+  assert.equal(data.documents, undefined);
+  assert.equal("documents" in deleteEmployee(data, data.employees[0].id), false);
+  const [a, b] = data.employees;
+  const doc = { id: "d1", employeeId: a.id, category: "ID proof", description: "", fileName: "aadhaar.PDF", size: 2048, uploadedOn: "2026-06-01" };
+  data.documents = [doc, { ...doc, id: "d2", employeeId: b.id }];
+  const restored = migrateData(JSON.parse(JSON.stringify(data)));
+  assert.doesNotThrow(() => assertValidData(restored));
+  assert.deepEqual(restored.documents, data.documents);
+  assert.deepEqual(deleteEmployee(data, a.id).documents.map((d) => d.id), ["d2"]);
+  for (const bad of [{ employeeId: "nobody" }, { category: "Secret" }, { fileName: "run.exe" }, { size: 6e6 }, { uploadedOn: "2026-02-31" }, { id: "d2" }])
+    assert.throws(() => assertValidData({ ...data, documents: [{ ...doc, ...bad }, data.documents[1]] }), /Invalid employee documents/);
+  assert.equal(documentFileError({ name: "a.png", size: 5 * 1024 * 1024 }), "");
+  assert.match(documentFileError({ name: "a.png", size: 0 }), /empty/);
+  assert.equal(fileSizeLabel(2048), "2 KB");
+});
+const loan = (overrides = {}) => ({
+  id: "l1", employeeId: "EMP-001", name: "Personal", amount: 12000, interestType: "flat", annualRate: 10,
+  perquisiteRate: 0, months: 12, startMonth: "2026-06", status: "Approved", createdOn: "2026-05-20", ...overrides,
+});
+const loanItem = (run) => run.rows[0].items.find((i) => i.componentId === "loan-l1");
+const finalize = (data, month) => {
+  data.payrolls = [...data.payrolls.filter((p) => p.month !== month), { ...makePayroll(data, month), status: "Finalized", finalizedAt: "2026-07-01" }];
+};
+test("loan plans cover flat, reducing, and interest-free loans", () => {
+  assert.deepEqual(loanPlan(loan()), { total: 13200, interest: 1200, emi: 1100 });
+  // Standard reducing-balance EMI for 1,00,000 at 12% over 12 months is 8,884.88.
+  assert.deepEqual(loanPlan(loan({ amount: 100000, interestType: "reducing", annualRate: 12 })), { total: 106619, interest: 6619, emi: 8885 });
+  assert.deepEqual(loanPlan(loan({ amount: 1000, interestType: "reducing", annualRate: 0, months: 3 })), { total: 1000, interest: 0, emi: 334 });
+});
+test("payroll deducts approved loans until they are repaid, and reopening restores the balance", () => {
+  const data = oneEmployee(); data.payrolls = [];
+  const before = makePayroll(data, "2026-06");
+  data.loans = [loan({ status: "Pending" })];
+  assert.equal(payrollSourceKey(data, "2026-06"), before.sourceKey);
+  assert.equal(loanItem(makePayroll(data, "2026-06")), undefined);
+  data.loans = [loan({ amount: 1000, annualRate: 0, months: 3 })];
+  assert.notEqual(payrollSourceKey(data, "2026-06"), before.sourceKey);
+  assert.equal(loanItem(makePayroll(data, "2026-05")), undefined);
+  const june = makePayroll(data, "2026-06");
+  assert.equal(loanItem(june).amount, 334);
+  assert.equal(netPay(june.rows[0]), netPay(before.rows[0]) - 334);
+  data.payrolls = [june]; assert.doesNotThrow(() => assertValidData(data));
+  assert.equal(loanSummary(data, data.loans[0]).outstanding, 1000); // a draft repays nothing
+  finalize(data, "2026-06");
+  assert.equal(loanSummary(data, data.loans[0]).outstanding, 666);
+  assert.equal(loanSummary(data, data.loans[0]).remaining, 2);
+  data.payrolls[0].status = "Draft";
+  assert.equal(loanSummary(data, data.loans[0]).outstanding, 1000);
+});
+test("the last EMI is only what is left, then the loan closes", () => {
+  const data = oneEmployee(); data.loans = [loan({ amount: 1000, annualRate: 0, months: 3 })];
+  const paid = makePayroll(data, "2026-06"); paid.status = "Finalized"; loanItem(paid).amount = 900; data.payrolls = [paid];
+  // July has no attendance in this fixture, so check the amount due rather than the amount taken.
+  assert.equal(loanItem(makePayroll(data, "2026-07")).rate, 100);
+  loanItem(paid).amount = 1000;
+  assert.equal(loanSummary(data, data.loans[0]).state, "Closed");
+  assert.equal(loanItem(makePayroll(data, "2026-07")), undefined);
+});
+test("loan deductions never exceed available pay or the outstanding amount", () => {
+  const data = oneEmployee(); data.payrolls = []; data.loans = [loan({ amount: 900000, months: 1 })];
+  const run = makePayroll(data, "2026-06");
+  assert.equal(netPay(run.rows[0]), 0);
+  assert.ok(loanItem(run).amount < loanItem(run).rate);
+  data.loans = [loan({ amount: 1000, annualRate: 0, months: 1 })];
+  const edited = makePayroll(data, "2026-06"); loanItem(edited).amount = 1500; edited.rows[0].deduction += 500;
+  assert.ok(payrollIssues(data, edited).some((i) => /more than the amount outstanding/.test(i)));
+});
+test("loans are optional, checked, and removed with the employee", () => {
+  const data = seedData();
+  assert.equal(data.loans, undefined);
+  data.loans = [loan(), loan({ id: "l2", employeeId: "EMP-002" })];
+  assert.deepEqual(migrateData(JSON.parse(JSON.stringify(data))).loans, data.loans);
+  assert.deepEqual(deleteEmployee(data, "EMP-001").loans.map((l) => l.id), ["l2"]);
+  for (const bad of [{ employeeId: "nobody" }, { amount: 0 }, { amount: 10.5 }, { months: 0 }, { annualRate: -1 }, { annualRate: 101 }, { interestType: "other" }, { startMonth: "2026-13" }, { name: " " }, { status: "Closed" }, { id: "l2" }])
+    assert.throws(() => assertValidData({ ...data, loans: [loan(bad), data.loans[1]] }), /Invalid loan records/);
+});
+test("excel files keep numbers, text, and codes when exported and read back", async () => {
+  const rows = [["Employee number", "Name", "Basic", "Note"], ["007", "=1+1", 1234.5, ""], [], ["EMP-2", "Ishita, \"S\" शाह", 0, "-5"]];
+  const file = await buildExcel(rows);
+  const sheet = XLSX.read(file, { type: "array", cellFormula: true }).Sheets.Sheet1;
+  assert.equal(sheet.C2.t, "n");
+  assert.deepEqual([sheet.B2.t, sheet.B2.v, sheet.B2.f], ["s", "=1+1", undefined]);
+  const table = await readImportFile("team.XLSX", file);
+  assert.deepEqual(table.headers, rows[0]);
+  assert.deepEqual(table.rows, [["007", "=1+1", "1234.5"], ["EMP-2", "Ishita, \"S\" शाह", "0", "-5"]].map((r, i) => (i ? r : [...r, ...table.rows[0].slice(3)])));
+  assert.deepEqual(table.lines, [2, 4]);
+  const csv = await readImportFile("team.csv", new TextEncoder().encode("Name,Basic\nAsha,007\n").buffer);
+  assert.deepEqual(csv.rows, [["Asha", "007"]]);
+});
+test("excel punch logs with real date and time cells import in xlsx and old xls files", async () => {
+  const data = seedData();
+  const e = data.employees[0];
+  const day = workingDates(data, "2026-06").find((d) => attendanceFor(data, e.id, d) !== "On leave");
+  data.attendance = data.attendance.filter((a) => a.date !== day);
+  const serial = (Date.parse(day) - Date.UTC(1899, 11, 30)) / 864e5;
+  for (const [bookType, date1904] of [["xlsx", false], ["biff8", false], ["xlsx", true]]) {
+    const base = serial - (date1904 ? 1462 : 0);
+    // 09:05 and 18:10 are not exact fractions of a day, so they check rounding.
+    const sheet = XLSX.utils.aoa_to_sheet([["Emp code", "Punch datetime"], [Number(e.code.replace(/\D/g, "")), base + 545 / 1440], [Number(e.code.replace(/\D/g, "")), base + 1090 / 1440]]);
+    sheet.B2.z = sheet.B3.z = "dd/mm/yyyy hh:mm";
+    const book = { SheetNames: ["Cover", "Punches"], Sheets: { Cover: XLSX.utils.aoa_to_sheet([["ignore me"]]), Punches: sheet }, Workbook: { Sheets: [{ Hidden: 1 }, { Hidden: 0 }], WBProps: { date1904 } } };
+    const table = await readImportFile(bookType === "biff8" ? "log.xls" : "log.xlsx", XLSX.write(book, { bookType, type: "array" }));
+    assert.deepEqual(table.rows.map((r) => r[1]), [`${day} 09:05:00`, `${day} 18:10:00`], `${bookType} ${date1904}`);
+    table.headers[1] = "Date"; // a separate date and time column
+    const split = { ...table, headers: ["Employee number", "Date", "Punch time"], rows: table.rows.map((r) => [r[0], ...r[1].split(" ")]) };
+    const record = importAttendance(data, split, "missing-only").data.attendance.find((a) => a.employeeId === e.id && a.date === day);
+    assert.deepEqual([record.status, record.checkIn], ["Present", "09:05"]);
+  }
+  // Separate date and time cells, a zero-padded code, a percentage, and a web page saved as .xls.
+  const sheet = XLSX.utils.aoa_to_sheet([["Code", "Date", "In", "Share"], [7, serial, 542 / 1440, 0.12]]);
+  sheet.A2.z = "0000"; sheet.B2.z = "m/d/yy"; sheet.C2.z = "h:mm AM/PM"; sheet.D2.z = "0%";
+  const file = XLSX.write({ SheetNames: ["A"], Sheets: { A: sheet } }, { bookType: "xlsx", type: "array" });
+  assert.deepEqual((await readImportFile("a.xlsx", file)).rows, [["0007", day, "09:02:00", "12%"]]);
+  const html = new TextEncoder().encode("<html><body><table><tr><td>Code</td><td>Date</td></tr><tr><td>007</td><td>03/06/2026</td></tr></table></body></html>").buffer;
+  assert.deepEqual((await readImportFile("web.xls", html)).rows, [["007", "03/06/2026"]]);
+});
+test("excel templates can be imported as downloaded", async () => {
+  const data = seedData();
+  const people = await readImportFile("t.xlsx", await buildExcel(employeeTemplate(data)));
+  assert.deepEqual(importEmployees(data, people, "add-update").results.map((r) => r.action), ["add"]);
+  const punches = await readImportFile("t.xlsx", await buildExcel(attendanceTemplate(data)));
+  assert.ok(importAttendance(data, punches, "overwrite").results.every((r) => r.action !== "error"));
+});
+
+// A past working day in May 2026 with a clean slate for the first employee.
+const correctionSetup = () => {
+  const data = seedData();
+  const employeeId = data.employees[0].id;
+  data.leaves = [];
+  data.events = [];
+  const date = "2026-05-13";
+  data.attendance = [{ employeeId, date, status: "Absent", note: "Machine offline", customValues: { x1: "keep" } }];
+  const request = { id: "r1", employeeId, date, kind: "change", status: "Present", timingId: data.config.attendance.timings[0].id, checkIn: "09:40", checkOut: "18:20", remarks: "", state: "Pending", createdOn: "2026-05-14" };
+  return { data, employeeId, date, request };
+};
+test("attendance correction requests follow the day and time rules", () => {
+  const { data, request } = correctionSetup();
+  const error = (change) => attendanceRequestError(data, { ...request, ...change });
+  assert.equal(error({}), "");
+  assert.match(error({ date: "2099-01-05" }), /employment|Future/);
+  assert.match(error({ date: "2026-05-17" }), /non-working/); // Sunday
+  assert.match(error({ date: "1990-01-01" }), /employment/);
+  assert.match(error({ checkIn: "" }), /valid check-in/);
+  assert.match(error({ checkIn: "19:00" }), /before check-out/);
+  assert.equal(error({ status: "Absent", checkIn: undefined, checkOut: undefined }), "");
+  assert.match(error({ kind: "delete", date: "2026-05-14" }), /no attendance/);
+  data.attendanceRequests = [request];
+  assert.equal(error({}), "");
+  assert.match(error({ id: "r2" }), /already waiting/);
+  data.leaves = [{ id: "l1", employeeId: request.employeeId, type: "Sick", start: request.date, end: request.date, reason: "x", status: "Approved" }];
+  assert.match(error({}), /approved leave/);
+});
+test("attendance and payroll change only when a correction is approved", () => {
+  const { data, employeeId, date, request } = correctionSetup();
+  const before = payrollSourceKey(data, "2026-05");
+  data.attendanceRequests = [request];
+  assert.equal(payrollSourceKey(data, "2026-05"), before);
+  const approved = approveAttendanceRequest(data, "r1");
+  assert.notEqual(payrollSourceKey(approved, "2026-05"), before);
+  assert.deepEqual(approved.attendance, [{ employeeId, date, status: "Present", timingId: request.timingId, checkIn: "09:40", checkOut: "18:20", note: "Machine offline", customValues: { x1: "keep" } }]);
+  assert.equal(approved.attendanceRequests[0].state, "Approved");
+  assert.throws(() => approveAttendanceRequest(approved, "r1"), /no longer pending/);
+  assert.throws(() => rejectAttendanceRequest(approved, "r1"), /no longer pending/);
+
+  const rejected = rejectAttendanceRequest(data, "r1");
+  assert.equal(payrollSourceKey(rejected, "2026-05"), before);
+  assert.equal(rejected.attendanceRequests[0].state, "Rejected");
+
+  const removed = approveAttendanceRequest({ ...data, attendanceRequests: [{ ...request, kind: "delete" }] }, "r1");
+  assert.equal(attendanceFor(removed, employeeId, date), "Unmarked");
+
+  // Leave approved after the request was sent blocks the approval.
+  const late = { ...data, leaves: [{ id: "l1", employeeId, type: "Sick", start: date, end: date, reason: "x", status: "Approved" }] };
+  assert.throws(() => approveAttendanceRequest(late, "r1"), /approved leave/);
+});
+test("correction requests are optional, validated, saved in backups, and removed with the employee", () => {
+  const data = seedData();
+  assert.equal(data.attendanceRequests, undefined);
+  assertValidData(data);
+  const employeeId = data.employees[0].id;
+  const request = { ...correctionSetup().request, employeeId };
+  const withRequest = { ...data, attendanceRequests: [request] };
+  assertValidData(withRequest);
+  const restored = migrateData(JSON.parse(JSON.stringify(withRequest)));
+  assertValidData(restored);
+  assert.deepEqual(restored.attendanceRequests, [request]);
+  for (const bad of [{ employeeId: "nobody" }, { state: "Maybe" }, { checkIn: "25:00" }, { date: "soon" }])
+    assert.throws(() => assertValidData({ ...withRequest, attendanceRequests: [{ ...request, ...bad }] }), /attendance requests/);
+  assert.throws(() => assertValidData({ ...withRequest, attendanceRequests: [request, request] }), /attendance requests/);
+  assert.deepEqual(deleteEmployee(withRequest, employeeId).attendanceRequests, []);
 });

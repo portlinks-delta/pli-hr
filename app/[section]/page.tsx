@@ -1,23 +1,27 @@
 import { notFound } from "next/navigation";
 import { Employees } from "@/components/hr/employees";
-import { AttendancePage } from "@/components/hr/attendance";
-import { LeavePage } from "@/components/hr/leave";
+import { AttendanceHub } from "@/components/hr/attendance-hub";
 import { PayrollPage, PayslipsPage } from "@/components/hr/payroll";
-import { CalendarPage } from "@/components/hr/calendar-page";
 import { ReportsPage } from "@/components/hr/reports";
 import { SettingsPage } from "@/components/hr/settings";
-import { ConfigurationPage } from "@/components/hr/configuration-center";
+import { DocumentsPage } from "@/components/hr/documents";
+import { CompanyPage } from "@/components/hr/company";
+import { LoansPage } from "@/components/hr/loans";
+import { MyAttendancePage, MyDocumentsPage, MyPayPage } from "@/components/hr/my-space";
 
 const sections = [
-  "employees",
+  "people",
+  "documents",
+  "my-pay",
+  "my-attendance",
+  "my-documents",
   "attendance",
-  "leave",
   "payroll",
+  "loans",
   "payslips",
-  "calendar",
   "reports",
+  "company",
   "settings",
-  "configuration",
 ];
 // These pages require the browser-local demo store before showing their content.
 export const instant = false;
@@ -31,24 +35,30 @@ export default async function SectionPage({
 }) {
   const { section } = await params;
   switch (section) {
-    case "employees":
+    case "people":
       return <Employees />;
+    case "documents":
+      return <DocumentsPage />;
+    case "my-pay":
+      return <MyPayPage />;
+    case "my-attendance":
+      return <MyAttendancePage />;
+    case "my-documents":
+      return <MyDocumentsPage />;
     case "attendance":
-      return <AttendancePage />;
-    case "leave":
-      return <LeavePage />;
+      return <AttendanceHub />;
     case "payroll":
       return <PayrollPage />;
+    case "loans":
+      return <LoansPage />;
     case "payslips":
       return <PayslipsPage />;
-    case "calendar":
-      return <CalendarPage />;
     case "reports":
       return <ReportsPage />;
+    case "company":
+      return <CompanyPage />;
     case "settings":
       return <SettingsPage />;
-    case "configuration":
-      return <ConfigurationPage />;
     default:
       notFound();
   }

@@ -25,6 +25,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useHR } from "./provider";
+import { downloadExcel } from "./excel";
 import {
   PageHeading,
   Panel,
@@ -37,7 +38,6 @@ import {
   FilterSelect,
 } from "./shared";
 import {
-  downloadCSV,
   makePayroll,
   money,
   monthLabel,
@@ -51,7 +51,7 @@ import {
 
 export { PayrollPage } from "./payroll-workflow";
 
-function PayslipDetail({ row, run }: { row: PayRow; run: Payroll }) {
+export function PayslipDetail({ row, run }: { row: PayRow; run: Payroll }) {
   return (
     <div className="printable-slip">
       <div className="slip-top">
@@ -198,7 +198,7 @@ export function PayslipsPage() {
           variant="outline"
           disabled={!slips.length}
           onClick={() =>
-            downloadCSV("payslips.csv", [
+            downloadExcel("payslips.xlsx", [
               [
                 "Month",
                 "Employee",

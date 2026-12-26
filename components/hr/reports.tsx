@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Download, Users, Wallet, Clock3, Umbrella } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Table,
   TableHeader,
@@ -13,13 +13,13 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useHR } from "./provider";
-import { PageHeading, Panel, Metric, FilterSelect, Empty } from "./shared";
+import { downloadExcel } from "./excel";
+import { PageHeading, Panel, Metric, FilterSelect, MonthPicker, Empty } from "./shared";
 import {
   attendanceFor,
   departmentNames,
   workingDates,
   isEmployed,
-  downloadCSV,
   money,
   monthLabel,
   netPay,
@@ -125,7 +125,7 @@ export function ReportsPage() {
           variant="outline"
           disabled={!month}
           onClick={() =>
-            downloadCSV(`hr-report-${month}.csv`, [
+            downloadExcel(`hr-report-${month}.xlsx`, [
               [
                 "Period",
                 "Department",
@@ -153,16 +153,15 @@ export function ReportsPage() {
       </PageHeading>
       <div className="report-filters">
         <div>
-          <label htmlFor="report-month">Reporting period</label>
-          <Input
-            id="report-month"
-            type="month"
+          <Label>Reporting period</Label>
+          <MonthPicker
+            label="Reporting period"
             value={month}
-            onChange={(e) => setMonth(e.target.value)}
+            onChange={setMonth}
           />
         </div>
         <div>
-          <label>Department</label>
+          <Label>Department</Label>
           <FilterSelect
             label="Report department"
             value={department}

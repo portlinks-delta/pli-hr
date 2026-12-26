@@ -5,7 +5,9 @@ import Link from "next/link";
 import { Plus, Pencil, Trash2, Power, Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useHR } from "./provider";
 import { Panel, Field, FilterSelect, Modal, Status, Empty } from "./shared";
 import {
@@ -26,14 +28,14 @@ export function CheckField({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="check-field">
-      <input
-        type="checkbox"
+    <Label className="check-field">
+      <Checkbox
+        aria-label={label}
         checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
+        onCheckedChange={(v) => onChange(v)}
       />
       <span>{label}</span>
-    </label>
+    </Label>
   );
 }
 
@@ -378,7 +380,7 @@ export function SalaryItems() {
                 onChange={(e) => setEdit({ ...edit, name: e.target.value })}
               />
             </Field>
-            <div className="form-grid">
+            <div className="form-grid vertical">
               <Field label="Item category">
                 <FilterSelect
                   label="Item category"

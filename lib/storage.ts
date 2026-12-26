@@ -19,6 +19,10 @@ import {
   type CustomField,
   customValuesError,
 } from "./domain.ts";
+import { companyProfileErrors, isCompanyProfile } from "./company.ts";
+import { isEmployeeDocument } from "./documents.ts";
+import { loanError } from "./loans.ts";
+import { isAttendanceRequest } from "./requests.ts";
 
 function requireCondition(
   condition: unknown,
@@ -304,6 +308,59 @@ export function assertValidData(data: HRData) {
       data.settings.company.trim(),
     "Invalid company settings.",
   );
+  if (data.documents !== undefined) {
+    const owners = new Set(data.employees.map((e) => e.id));
+    requireCondition(
+      Array.isArray(data.documents) &&
+        data.documents.every(
+          (d) =>
+            isEmployeeDocument(d) &&
+            validDate(d.uploadedOn) &&
+            owners.has(d.employeeId),
+        ) &&
+        new Set(data.documents.map((d) => d.id)).size === data.documents.length,
+      "Invalid employee documents.",
+    );
+  }
+  if (data.loans !== undefined) {
+    const owners = new Set(data.employees.map((e) => e.id));
+    requireCondition(
+      Array.isArray(data.loans) &&
+        data.loans.every(
+          (l) =>
+            record(l) &&
+            safeId(l.id) &&
+            owners.has(l.employeeId) &&
+            text(l.name) &&
+            text(l.startMonth) &&
+            !loanError(l) &&
+            ["Pending", "Approved"].includes(l.status) &&
+            validDate(l.createdOn),
+        ) &&
+        new Set(data.loans.map((l) => l.id)).size === data.loans.length,
+      "Invalid loan records.",
+    );
+  }
+  if (data.attendanceRequests !== undefined) {
+    const owners = new Set(data.employees.map((e) => e.id));
+    requireCondition(
+      Array.isArray(data.attendanceRequests) &&
+        data.attendanceRequests.every(
+          (r) => isAttendanceRequest(r) && owners.has(r.employeeId),
+        ) &&
+        new Set(data.attendanceRequests.map((r) => r.id)).size ===
+          data.attendanceRequests.length,
+      "Invalid attendance requests.",
+    );
+  }
+  if (data.settings.profile !== undefined) {
+    requireCondition(
+      isCompanyProfile(data.settings.profile),
+      "Invalid company details.",
+    );
+    const [problem] = Object.values(companyProfileErrors(data.settings.profile));
+    requireCondition(!problem, problem ?? "");
+  }
   requireCondition(
     amount(data.settings.allowance) && amount(data.settings.deduction),
     "Invalid salary defaults.",

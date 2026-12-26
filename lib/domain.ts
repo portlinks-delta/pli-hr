@@ -1,3 +1,13 @@
+import type { CompanyProfile } from "./company.ts";
+import type { EmployeeDocument } from "./documents.ts";
+import type { AttendanceRequest } from "./requests.ts";
+import {
+  loanDeductions,
+  loanOverpaid,
+  loanPayItems,
+  type Loan,
+} from "./loans.ts";
+
 export type SetupKind = "departments" | "roles" | "locations";
 export type SetupItem = { id: string; name: string; active: boolean };
 export type FieldScope = "employee" | "attendance" | "payroll";
@@ -153,6 +163,8 @@ export type Settings = {
   location: string;
   allowance: number;
   deduction: number;
+  /** Address, logo, tax numbers and registrations. Absent until first saved. */
+  profile?: CompanyProfile;
 };
 export type HRData = {
   version: 3;
@@ -166,6 +178,9 @@ export type HRData = {
   lists: Record<SetupKind, SetupItem[]>;
   customFields: CustomField[];
   dropdownLists: DropdownList[];
+  documents?: EmployeeDocument[];
+  loans?: Loan[];
+  attendanceRequests?: AttendanceRequest[];
 };
 export const departments = [
   "Engineering",
@@ -565,6 +580,7 @@ export function payday(data: HRData, month: string) {
 }
 export function payrollSourceKey(data: HRData, month: string) {
   // Exclude unrelated months and payroll edits when detecting stale drafts.
+  const loans = loanDeductions(data, month);
   const source = JSON.stringify({
     month,
     config: {
@@ -594,6 +610,8 @@ export function payrollSourceKey(data: HRData, month: string) {
         l.start <= monthEnd(month) &&
         l.end >= `${month}-01`,
     ),
+    // Only present when a loan is due, so drafts saved without loans stay current.
+    ...(loans.length && { loans }),
   });
   // A compact deterministic pair keeps local backups small; recomputation uses the same source.
   let a = 2166136261,
@@ -606,6 +624,7 @@ export function payrollSourceKey(data: HRData, month: string) {
 }
 export function makePayroll(data: HRData, month: string): Payroll {
   const days = workingDates(data, month);
+  const loans = loanDeductions(data, month);
   const rows = data.employees
     .filter((e) => days.some((day) => isEmployed(e, day)))
     .map((e) => {
@@ -630,7 +649,7 @@ export function makePayroll(data: HRData, month: string): Payroll {
       }).length;
       const ratio = days.length ? paid / days.length : 0;
       const salary = Math.round(e.salary * ratio);
-      const items = data.config.payroll.items
+      const items: PayItem[] = data.config.payroll.items
         .filter((c) => c.active && Object.hasOwn(e.componentValues ?? {}, c.id))
         .map((c) => {
           const rate = e.componentValues![c.id];
@@ -652,6 +671,15 @@ export function makePayroll(data: HRData, month: string): Payroll {
             amount,
           };
         });
+      items.push(
+        ...loanPayItems(
+          loans.filter((l) => l.employeeId === e.id),
+          items.reduce(
+            (s, i) => s + (i.kind === "earning" ? i.amount : -i.amount),
+            salary,
+          ),
+        ),
+      );
       return {
         employeeId: e.id,
         employeeCode: e.code,
@@ -731,6 +759,11 @@ export function payrollIssues(data: HRData, run: Payroll): string[] {
   for (const row of run.rows) {
     const error = customValuesError(data, "payroll", row.customValues ?? {});
     if (error) issues.push(`${row.name}: ${error}`);
+    const loan = loanOverpaid(data, row.employeeId, row.items ?? []);
+    if (loan)
+      issues.push(
+        `${row.name}: the EMI for "${loan.name}" is more than the amount outstanding.`,
+      );
   }
   return issues;
 }
@@ -776,6 +809,17 @@ export function deleteEmployee(data: HRData, id: string): HRData {
     employees: data.employees.filter((e) => e.id !== id),
     attendance: data.attendance.filter((a) => a.employeeId !== id),
     leaves: data.leaves.filter((l) => l.employeeId !== id),
+    ...(data.documents && {
+      documents: data.documents.filter((d) => d.employeeId !== id),
+    }),
+    ...(data.loans && {
+      loans: data.loans.filter((l) => l.employeeId !== id),
+    }),
+    ...(data.attendanceRequests && {
+      attendanceRequests: data.attendanceRequests.filter(
+        (r) => r.employeeId !== id,
+      ),
+    }),
     payrolls: data.payrolls.map((p) =>
       p.status === "Draft"
         ? { ...p, rows: p.rows.filter((r) => r.employeeId !== id) }

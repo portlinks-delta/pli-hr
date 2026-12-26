@@ -9,14 +9,14 @@ import {
   Download,
   Upload,
   RotateCcw,
-  Save,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useHR } from "./provider";
-import { PageHeading, Panel, Field, Modal, Empty } from "./shared";
-import { CheckField, LeaveTypes, SalaryItems } from "./configuration";
+import { PageHeading, PageTabs, Panel, Field, FileButton, Modal, Empty } from "./shared";
+import { CheckField, LeaveTypes, SalaryItems, SetupLists } from "./configuration";
+import { CustomFieldsPanel, DropdownListsPanel } from "./field-configuration";
 import { EventForm } from "./calendar-page";
 import {
   downloadText,
@@ -31,81 +31,11 @@ import {
   validTime,
   type AttendanceTiming,
   type CompanyEvent,
+  type FieldScope,
   type HRData,
 } from "@/lib/hr";
 
-function CompanySettings() {
-  const { data, update } = useHR();
-  const [form, setForm] = useState(data.settings);
-  function save(e: FormEvent) {
-    e.preventDefault();
-    if (!form.company.trim() || !form.location.trim())
-      return toast.error("Company name and location are required.");
-    if (
-      update((d) => ({
-        ...d,
-        settings: {
-          ...d.settings,
-          company: form.company.trim(),
-          email: form.email.trim(),
-          location: form.location.trim(),
-        },
-      }))
-    )
-      toast.success("Company settings saved.");
-  }
-  return (
-    <Panel
-      title="Company details"
-      description="PLI company name, contact email, and office location."
-    >
-      <form className="settings-form form-stack" onSubmit={save}>
-        <div className="form-grid">
-          <Field label="Company name">
-            <Input
-              aria-label="Company name"
-              required
-              maxLength={150}
-              value={form.company}
-              onChange={(e) => setForm({ ...form, company: e.target.value })}
-            />
-          </Field>
-          <Field label="Contact email">
-            <Input
-              aria-label="Contact email"
-              required
-              type="email"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-            />
-          </Field>
-          <Field label="Office location">
-            <Input
-              aria-label="Office location"
-              required
-              value={form.location}
-              onChange={(e) => setForm({ ...form, location: e.target.value })}
-            />
-          </Field>
-          <Field label="Currency and time zone">
-            <Input
-              aria-label="Currency and time zone"
-              readOnly
-              value="INR · Asia/Kolkata"
-            />
-          </Field>
-        </div>
-        <div className="form-actions">
-          <Button type="submit">
-            <Save size={16} />
-            Save settings
-          </Button>
-        </div>
-      </form>
-    </Panel>
-  );
-}
-export function AttendanceSettings() {
+ export function AttendanceSettings() {
   const { data, update } = useHR();
   const [form, setForm] = useState(data.config.attendance);
   const [timings, setTimings] = useState<AttendanceTiming[]>(
@@ -286,8 +216,8 @@ export function AttendanceSettings() {
             />
           </Field>
           <p className="muted text-sm">
-            Paid leave types share this annual allowance. Weekends and holidays
-            never require attendance for payroll.
+            All paid leave types share this allowance. Unticked days and holidays
+            do not need attendance.
           </p>
           <div className="form-actions">
             <Button type="submit">Save attendance settings</Button>
@@ -296,7 +226,7 @@ export function AttendanceSettings() {
       </Panel>
       <Panel
         title="Shift timings"
-        description="Configure the attendance shift options shown across Attendance. Total 9-hour shifts include a 1-hour break (8h net working hours)."
+        description="Shifts people can be assigned in Attendance. A 1-hour break is taken off each shift."
         action={
           <div className="heading-actions">
             <Button type="button" variant="outline" onClick={addTiming}>
@@ -311,7 +241,7 @@ export function AttendanceSettings() {
         }
       >
         <form className="settings-form form-stack" onSubmit={saveTimings}>
-          <div className="timing-config-list">
+          <div className="timing-config-list grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))]!">
             {timings.map((timing, index) => {
               const netMinutes =
                 validTime(timing.start) && validTime(timing.end)
@@ -610,20 +540,14 @@ function DataSettings() {
               <Download size={16} />
               Download backup
             </Button>
-            <label className="outline-link">
+            <FileButton
+              label="Backup file"
+              accept=".json,application/json"
+              onFile={choose}
+            >
               <Upload size={16} />
               Choose backup
-              <input
-                aria-label="Backup file"
-                className="sr-only"
-                type="file"
-                accept=".json,application/json"
-                onChange={async (e) => {
-                  await choose(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
-            </label>
+            </FileButton>
           </div>
         </div>
       </Panel>
@@ -692,58 +616,116 @@ function DataSettings() {
     </>
   );
 }
-const legacySections: Record<string, string> = {
-  attendance: "attendance",
-  payroll: "payroll",
-  fields: "fields",
-  lists: "departments",
+const settingsTabs = [
+  { key: "organization", label: "Organization" },
+  { key: "fields", label: "Fields" },
+  { key: "attendance", label: "Attendance" },
+  { key: "payroll", label: "Payroll" },
+  { key: "data", label: "Data" },
+];
+const subTabs: Record<string, { key: string; label: string }[]> = {
+  organization: [
+    { key: "departments", label: "Departments" },
+    { key: "job-titles", label: "Job titles" },
+    { key: "locations", label: "Locations" },
+  ],
+  fields: [
+    { key: "custom", label: "Custom fields" },
+    { key: "dropdowns", label: "Dropdown lists" },
+  ],
 };
+/** Maps old /configuration?section=… and /settings?tab=… links to the new place. */
+function legacyTarget(params: URLSearchParams): string | null {
+  const rest = new URLSearchParams(params);
+  const section = rest.get("section");
+  const tab = rest.get("tab");
+  rest.delete("section");
+  rest.delete("tab");
+  const go = (query: string) => {
+    const extra = rest.toString();
+    return `/settings?${query}${extra ? "&" + extra : ""}`;
+  };
+  if (tab === "company") return "/company";
+  if (tab === "lists") return go("tab=organization");
+  if (!section) return null;
+  if (["departments", "job-titles", "locations"].includes(section))
+    return go(`tab=organization&sub=${section}`);
+  if (section === "dropdowns") return go("tab=fields&sub=dropdowns");
+  if (section === "fields") return go("tab=fields&sub=custom");
+  if (section === "attendance" || section === "payroll")
+    return go(`tab=${section}`);
+  return go("tab=organization");
+}
 function SettingsContent() {
   const params = useSearchParams();
   const router = useRouter();
-  const requested = params.get("tab") ?? "company";
-  const legacy = legacySections[requested];
-  const tab = requested === "data" ? "data" : "company";
+  const target = legacyTarget(new URLSearchParams(params.toString()));
   useEffect(() => {
-    if (legacy) router.replace("/configuration?section=" + legacy);
-  }, [legacy, router]);
-  if (legacy) return <p>Opening Configuration…</p>;
+    if (target) router.replace(target);
+  }, [target, router]);
+  if (target) return <p>Opening Settings…</p>;
+  const requested = params.get("tab") ?? "organization";
+  const tab = settingsTabs.some((t) => t.key === requested)
+    ? requested
+    : "organization";
+  const subs = subTabs[tab];
+  const sub =
+    subs?.find((s) => s.key === params.get("sub"))?.key ?? subs?.[0].key;
+  const area = ["employee", "attendance", "payroll"].includes(
+    params.get("area") ?? "",
+  )
+    ? (params.get("area") as FieldScope)
+    : "employee";
   return (
     <>
       <PageHeading
         title="Settings"
-        description="Company details and data backup."
+        description="How PLI works: organization lists, fields, attendance and payroll rules, and data backup."
       />
-      <div
-        className="settings-tabs"
-        role="tablist"
-        aria-label="Settings sections"
-      >
-        {[
-          { key: "company", label: "Company" },
-          { key: "data", label: "Data" },
-        ].map((t) => (
-          <button
-            key={t.key}
-            id={"tab-" + t.key}
-            role="tab"
-            aria-selected={tab === t.key}
-            aria-controls="settings-panel"
-            onClick={() =>
-              router.push("/settings?tab=" + t.key, { scroll: false })
-            }
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <PageTabs
+        tabs={settingsTabs}
+        value={tab}
+        label="Settings sections"
+        href={(key) => `/settings?tab=${key}`}
+      />
+      {subs && (
+        <PageTabs
+          variant="pill"
+          tabs={subs}
+          value={sub!}
+          label={`${settingsTabs.find((t) => t.key === tab)!.label} sections`}
+          href={(key) => `/settings?tab=${tab}&sub=${key}`}
+        />
+      )}
       <div
         id="settings-panel"
         role="tabpanel"
-        aria-labelledby={"tab-" + tab}
-        key={tab}
+        aria-label={settingsTabs.find((t) => t.key === tab)!.label}
+        key={`${tab}-${sub ?? ""}-${area}-${params.get("list") ?? ""}`}
       >
-        {tab === "company" ? <CompanySettings /> : <DataSettings />}
+        {tab === "organization" ? (
+          <SetupLists
+            fixedKind={
+              sub === "job-titles"
+                ? "roles"
+                : sub === "locations"
+                  ? "locations"
+                  : "departments"
+            }
+          />
+        ) : tab === "fields" ? (
+          sub === "dropdowns" ? (
+            <DropdownListsPanel initialList={params.get("list") ?? undefined} />
+          ) : (
+            <CustomFieldsPanel area={area} />
+          )
+        ) : tab === "attendance" ? (
+          <AttendanceSettings />
+        ) : tab === "payroll" ? (
+          <PayrollSettings />
+        ) : (
+          <DataSettings />
+        )}
       </div>
     </>
   );

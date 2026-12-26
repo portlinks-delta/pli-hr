@@ -178,7 +178,6 @@ body {
 button,
 a,
 input,
-select,
 textarea {
   -webkit-tap-highlight-color: transparent;
 }
@@ -186,13 +185,11 @@ button,
 a {
   touch-action: manipulation;
 }
-button:not(:disabled),
-select {
+button:not(:disabled) {
   cursor: pointer;
 }
 button:focus-visible,
 a:focus-visible,
-select:focus-visible,
 textarea:focus-visible {
   outline: 3px solid var(--border);
   outline-offset: 3px;
@@ -994,31 +991,14 @@ a {
   display: flex;
   gap: 9px;
 }
-.native-select {
+.filter-select {
   position: relative;
-  display: inline-flex;
-  max-width: 100%;
-}
-.native-select > select {
-  border: 1px solid var(--input);
-  background: var(--card);
-  border-radius: 7px;
-  appearance: none;
   height: 37px;
-  width: 100%;
-  padding: 0 31px 0 12px;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: 12px;
-  text-overflow: ellipsis;
+  max-width: 100%;
+  padding: 0 10px 0 12px;
+  border-radius: 7px;
 }
-.native-select > svg {
-  position: absolute;
-  pointer-events: none;
-  right: 10px;
-  top: 12px;
-  color: var(--muted-foreground);
-}
+[data-slot="input-group"],
 [data-slot="input"] {
   height: 37px;
   font-size: 12px;
@@ -1133,8 +1113,8 @@ a {
   font-size: 12px;
   color: var(--muted-foreground);
 }
-.form-field > .native-select {
-  display: flex;
+.form-field > .filter-select {
+  width: 100%;
 }
 .form-field .date-picker {
   width: 100%;
@@ -1264,8 +1244,8 @@ a {
   gap: 16px;
   font-size: 12px;
 }
-.payroll-month-bar input {
-  width: 170px;
+.payroll-month-bar .month-picker {
+  min-width: 170px;
 }
 .salary-input {
   min-width: 90px;
@@ -1487,7 +1467,7 @@ a {
 .agenda-filter {
   padding: 22px 23px 5px;
 }
-.agenda-filter .native-select {
+.agenda-filter .filter-select {
   width: 100%;
 }
 .agenda-list {
@@ -1575,8 +1555,8 @@ a {
   font-size: 11px;
   color: var(--muted-foreground);
 }
-.report-filters input {
-  width: 180px;
+.report-filters .month-picker {
+  min-width: 180px;
 }
 .report-filters > span {
   font-size: 11px;
@@ -2100,7 +2080,7 @@ a {
   .filter-group {
     width: 100%;
   }
-  .filter-group > .native-select {
+  .filter-group > .filter-select {
     flex: 1;
     min-width: 0;
   }
@@ -2323,10 +2303,10 @@ a {
   .report-filters {
     padding: 17px;
   }
-  .report-filters input {
-    width: 148px;
+  .report-filters .month-picker {
+    min-width: 148px;
   }
-  .report-filters .native-select select {
+  .report-filters .filter-select {
     max-width: 150px;
     padding-left: 9px;
     font-size: 11px;
@@ -2364,7 +2344,7 @@ a {
 .person-name,
 [data-slot="input"],
 [data-slot="table"],
-.native-select > select,
+.filter-select,
 .form-field > [data-slot="label"],
 .form-field textarea,
 .agenda-details strong,
@@ -2724,7 +2704,8 @@ a {
 [data-slot="table-row"]:hover {
   background: color-mix(in srgb, var(--card) 68%, var(--muted));
 }
-.native-select > select,
+.filter-select,
+[data-slot="input-group"],
 [data-slot="input"],
 .form-field textarea {
   color: var(--foreground);
@@ -2929,14 +2910,6 @@ a {
   cursor: pointer;
   line-height: 1.6;
 }
-.check-field input,
-input[type="checkbox"] {
-  accent-color: var(--primary);
-  width: 16px;
-  height: 16px;
-  flex: none;
-  cursor: pointer;
-}
 .weekday-options {
   display: flex;
   flex-wrap: wrap;
@@ -2985,51 +2958,6 @@ input[type="checkbox"] {
 .bulk-employees .check-field {
   font-size: 13px;
 }
-.view-switch {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-}
-.attendance-day-head {
-  min-width: 43px;
-  text-align: center;
-  padding: 8px !important;
-}
-.attendance-day-head span,
-.attendance-day-head small {
-  display: block;
-}
-.attendance-day-head small {
-  font-size: 10px;
-  margin-top: 4px;
-  font-weight: 400;
-}
-.attendance-day {
-  padding: 9px 5px !important;
-  text-align: center;
-}
-.attendance-cell {
-  height: 31px;
-  min-width: 31px;
-  padding: 2px 5px;
-  border-radius: 5px;
-  color: var(--link);
-  background: var(--primary-soft);
-  font-size: 12px;
-}
-.attendance-cell.missing {
-  background: var(--warning-soft);
-  color: var(--warning);
-  border: 1px dashed var(--pli-gold);
-}
-.attendance-cell.off {
-  background: var(--muted);
-  color: var(--muted-foreground);
-  font-size: 10px;
-}
-.attendance-cell:disabled {
-  cursor: default;
-}
 .issue-list {
   padding-left: 20px;
   list-style: disc;
@@ -3045,12 +2973,11 @@ input[type="checkbox"] {
   margin-top: 20px;
   font-size: 13px;
 }
-.missing-attendance summary {
-  cursor: pointer;
+.missing-attendance > [data-slot="button"] {
   color: var(--link);
-  padding: 10px 0;
+  padding-inline: 0;
 }
-.missing-attendance > a {
+.missing-attendance a {
   display: flex;
   justify-content: space-between;
   gap: 15px;
@@ -3483,4 +3410,388 @@ input[type="checkbox"] {
   .payroll-stepper {
     grid-template-columns: 1fr;
   }
+}
+
+/* Bulk import dialog */
+.import-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: stretch;
+}
+.import-drop {
+  flex: 1 1 240px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 8px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.import-drop:hover,
+.import-drop:focus-within {
+  border-color: var(--primary);
+  color: var(--foreground);
+}
+.import-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.import-tag {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.import-tag.add {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.import-tag.update {
+  background: var(--primary-soft);
+  color: var(--link);
+}
+.import-tag.skip {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.import-tag.error {
+  background: var(--danger-soft);
+  color: var(--destructive);
+}
+.import-preview {
+  max-height: 340px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+/* Grouped sidebar, page tabs, and My Space previews. */
+.nav-section {
+  display: grid;
+  gap: 5px;
+}
+.nav-section + .nav-section {
+  margin-top: 14px;
+}
+.nav-label {
+  margin: 0 13px 4px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--sidebar-muted);
+}
+.breadcrumb-part {
+  display: contents;
+}
+.profile-links {
+  display: grid;
+  gap: 8px;
+}
+.page-heading + [data-slot="tabs"] {
+  margin-top: -10px;
+}
+.page-tabs.pill {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -12px 0 20px;
+}
+.page-tabs.pill [role="tab"] {
+  padding: 6px 13px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  background: var(--card);
+}
+.page-tabs.pill [aria-selected="true"] {
+  border-color: var(--pli-blue);
+  background: var(--primary-soft);
+  color: var(--link);
+  font-weight: 600;
+}
+.page-tabs.pill [role="tab"]:hover {
+  background: var(--muted);
+}
+.preview-as {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.preview-as small {
+  flex-basis: 100%;
+  font-size: 11.5px;
+}
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.month-grid-head {
+  padding: 4px 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+.month-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 78px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  font-size: 12px;
+  overflow: hidden;
+}
+.month-cell.blank {
+  border: 0;
+  background: transparent;
+}
+.month-cell-day {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.month-cell strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.month-cell small {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.month-cell.present,
+.month-cell.remote {
+  background: var(--success-soft);
+}
+.month-cell.present strong,
+.month-cell.remote strong {
+  color: var(--success);
+}
+.month-cell.absent {
+  background: var(--danger-soft);
+}
+.month-cell.absent strong {
+  color: var(--destructive);
+}
+.month-cell.leave {
+  background: var(--primary-soft);
+}
+.month-cell.leave strong {
+  color: var(--link);
+}
+.month-cell.unmarked {
+  background: var(--warning-soft);
+}
+.month-cell.unmarked strong {
+  color: var(--warning);
+}
+.month-cell.off,
+.month-cell.future {
+  background: var(--muted);
+  opacity: 0.7;
+}
+@media (max-width: 640px) {
+  .month-grid {
+    gap: 3px;
+  }
+  .month-cell {
+    min-height: 56px;
+    padding: 4px;
+  }
+  .month-cell small {
+    display: none;
+  }
+  .month-cell strong {
+    font-size: 10px;
+  }
+}
+
+/* Settings and configuration forms: one field per row, at a readable width. */
+.settings-form .form-grid,
+.form-grid.vertical {
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-form.form-stack > .form-grid,
+.settings-form.form-stack > .form-field {
+  max-width: 560px;
+}
+/* Weekdays stay on one line; each shift is a small card with stacked fields. */
+.settings-form.form-stack > .form-field:has(.weekday-options) {
+  max-width: none;
+}
+.settings-form .timing-config-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+.settings-form .timing-config-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-form .timing-row-actions {
+  justify-content: space-between;
+}
+
+/* Company details: one form, split into titled sections. */
+.company-section {
+  display: grid;
+  gap: 17px;
+  max-width: 560px;
+}
+.company-section + .company-section {
+  margin-top: 10px;
+  padding-top: 26px;
+  border-top: 1px solid var(--border);
+}
+.company-section h3 {
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.company-registration {
+  display: grid;
+  gap: 12px;
+}
+.company-registration .form-field {
+  padding-left: 25px;
+}
+.company-logo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.company-logo-preview {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.company-logo-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.field-error {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--destructive);
+}
+
+/* Employee documents. */
+.settings-form.form-stack > .form-field:has(.document-file) {
+  max-width: 560px;
+}
+.document-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.document-file span,
+.document-preview span,
+.document-remove-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.document-list {
+  margin-top: 20px;
+}
+.document-name {
+  display: grid;
+  gap: 3px;
+  min-width: 160px;
+  max-width: 320px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.document-name strong {
+  font-weight: 500;
+}
+.document-preview {
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  padding: 28px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+/* Loans. */
+.loan-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  align-items: start;
+  gap: 24px;
+}
+.loan-preview {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+}
+.loan-preview h3 {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .loan-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* shadcn controls sized to match the rest of the workspace. */
+[data-slot="tabs-list"].page-tabs {
+  justify-content: flex-start;
+  width: auto;
+  height: auto;
+}
+.page-tabs [role="tab"] {
+  flex: none;
+  height: auto;
+  line-height: 1.5;
+}
+/* Times are typed. This hides the browser's own time list. */
+[data-slot="input"][type="time"]::-webkit-calendar-picker-indicator {
+  display: none;
+}
+[data-slot="calendar"] .filter-select {
+  gap: 4px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border-color: transparent;
+  background: transparent;
+}
+.date-picker[data-slot] {
+  height: 37px;
+  border-color: var(--input);
+  background: var(--card);
+  color: var(--foreground);
+}
+.month-picker {
+  justify-content: flex-start;
+}
+.month-picker > svg:last-child {
+  margin-left: auto;
 }

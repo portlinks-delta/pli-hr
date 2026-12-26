@@ -189,15 +189,15 @@ export function EmployeeForm({
           />
         </Field>
         <Field label="Last working date (optional)">
-          <Input
-            aria-label="Last working date"
-            type="date"
+          <DatePicker
+            clearable
+            label="Last working date"
             value={form.lastDay ?? ""}
-            onChange={(e) => setForm({ ...form, lastDay: e.target.value })}
+            onChange={(lastDay) => setForm({ ...form, lastDay })}
           />
         </Field>
       </div>
-      <Link className="text-link" href="/configuration?section=departments">
+      <Link className="text-link" href="/settings?tab=organization&sub=departments">
         Manage departments, job titles, and locations
       </Link>
       <div className="form-divider">

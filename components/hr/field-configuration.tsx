@@ -210,7 +210,7 @@ export function CustomFieldsPanel({
                 </Field>
                 <Link
                   className="text-link"
-                  href="/configuration?section=dropdowns"
+                  href="/settings?tab=fields&sub=dropdowns"
                 >
                   Create or manage dropdown lists
                 </Link>

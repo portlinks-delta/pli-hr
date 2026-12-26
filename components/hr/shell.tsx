@@ -5,16 +5,8 @@ import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { useTheme } from "next-themes";
 import {
-  LayoutDashboard,
-  Users,
-  Clock3,
-  CalendarDays,
-  Wallet,
-  ReceiptText,
-  ChartNoAxesCombined,
-  Settings2,
-  SlidersHorizontal,
   Bell,
+  CalendarClock,
   ChevronDown,
   Menu,
   X,
@@ -31,31 +23,10 @@ import {
 } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { useHR } from "./provider";
-import { Modal, Person } from "./shared";
+import { Modal, Person, PlainButton } from "./shared";
 
-const dashboardNav = {
-  href: "/",
-  label: "Dashboard",
-  icon: LayoutDashboard,
-};
-
-const configurationNav = {
-  href: "/configuration",
-  label: "Configuration",
-  icon: SlidersHorizontal,
-};
-
-const payrollNavigation = [
-  { href: "/employees", label: "Employees", icon: Users },
-  { href: "/attendance", label: "Attendance", icon: Clock3 },
-  { href: "/leave", label: "Leave", icon: Umbrella },
-  { href: "/payroll", label: "Payroll", icon: Wallet },
-  { href: "/payslips", label: "Payslips", icon: ReceiptText },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays },
-  { href: "/reports", label: "Reports", icon: ChartNoAxesCombined },
-];
-
-const navigation = [dashboardNav, ...payrollNavigation, configurationNav];
+import { pendingRequests, prettyDate } from "@/lib/hr";
+import { NAV, SETTINGS_NAV, findNav, navPages } from "@/lib/navigation";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
@@ -67,10 +38,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState("");
   const pending = data.leaves.filter((l) => l.status === "Pending");
-  const payrollActive = payrollNavigation.some((n) => n.href === path);
-  const pageName =
-    navigation.find((n) => n.href === path)?.label ??
-    (path === "/settings" ? "Settings" : "Page not found");
+  const corrections = pendingRequests(data);
+  const waiting = pending.length + corrections.length;
+  const current = findNav(path);
+  const crumbs = current
+    ? [current.parent?.label, current.item.label].filter(Boolean)
+    : ["Page not found"];
+  const close = () => setMobile(false);
 
   return (
     <div className="app-shell">
@@ -85,88 +59,95 @@ export function AppShell({ children }: { children: ReactNode }) {
               PLI<small>HR & Payroll</small>
             </span>
           </Link>
-          <button
+          <PlainButton
             className="mobile-close"
             aria-label="Close navigation"
             onClick={() => setMobile(false)}
           >
-            <X size={20} />
-          </button>
+            <X className="size-5" />
+          </PlainButton>
         </div>
         <nav aria-label="Main navigation">
-          <Link
-            href={dashboardNav.href}
-            onClick={() => setMobile(false)}
-            aria-current={path === dashboardNav.href ? "page" : undefined}
-            className={`nav-link ${path === dashboardNav.href ? "active" : ""}`}
-          >
-            <dashboardNav.icon size={19} />
-            <span>{dashboardNav.label}</span>
-          </Link>
-
-          <div className="nav-group">
-            <button
-              type="button"
-              aria-label="Payroll"
-              aria-expanded={payrollOpen}
-              aria-controls="payroll-submenu"
-              onClick={() => setPayrollOpen((open) => !open)}
-              className={`nav-link nav-group-toggle ${
-                payrollActive ? (payrollOpen ? "has-active" : "active") : ""
-              }`}
-            >
-              <Wallet size={19} />
-              <span>Payroll</span>
-              {!payrollOpen && pending.length > 0 && (
-                <span className="nav-count">{pending.length}</span>
-              )}
-              <ChevronDown
-                size={16}
-                className={`nav-chevron ${payrollOpen ? "open" : ""}`}
-              />
-            </button>
-
-            {payrollOpen && (
-              <div id="payroll-submenu" className="nav-submenu">
-                {payrollNavigation.map((item) => (
-                  <Link
-                    href={item.href}
-                    key={item.href}
-                    onClick={() => setMobile(false)}
-                    aria-current={path === item.href ? "page" : undefined}
-                    className={`nav-link nav-sublink ${
-                      path === item.href ? "active" : ""
-                    }`}
-                  >
-                    <item.icon size={17} />
-                    <span>{item.label}</span>
-                    {item.href === "/leave" && pending.length > 0 && (
-                      <span className="nav-count">{pending.length}</span>
+          {NAV.map((group, gi) => (
+            <div className="nav-section" key={group.label ?? gi}>
+              {group.label && <p className="nav-label">{group.label}</p>}
+              {group.items.map((item) => {
+                if (!item.children) {
+                  const active = path === item.href;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={close}
+                      aria-current={active ? "page" : undefined}
+                      className={`nav-link ${active ? "active" : ""}`}
+                    >
+                      <item.icon size={19} />
+                      <span>{item.label}</span>
+                      {item.href === "/attendance" && waiting > 0 && (
+                        <span className="nav-count">{waiting}</span>
+                      )}
+                    </Link>
+                  );
+                }
+                const groupActive = item.children.some((c) => c.href === path);
+                return (
+                  <div className="nav-group" key={item.label}>
+                    <PlainButton
+                      aria-label={item.label}
+                      aria-expanded={payrollOpen}
+                      aria-controls="payroll-submenu"
+                      onClick={() => setPayrollOpen((open) => !open)}
+                      className={`nav-link nav-group-toggle ${
+                        groupActive
+                          ? payrollOpen
+                            ? "has-active"
+                            : "active"
+                          : ""
+                      }`}
+                    >
+                      <item.icon className="size-[19px]" />
+                      <span>{item.label}</span>
+                      <ChevronDown
+                        size={16}
+                        className={`nav-chevron ${payrollOpen ? "open" : ""}`}
+                      />
+                    </PlainButton>
+                    {payrollOpen && (
+                      <div id="payroll-submenu" className="nav-submenu">
+                        {item.children.map((child) => (
+                          <Link
+                            href={child.href}
+                            key={child.href}
+                            onClick={close}
+                            aria-current={
+                              path === child.href ? "page" : undefined
+                            }
+                            className={`nav-link nav-sublink ${
+                              path === child.href ? "active" : ""
+                            }`}
+                          >
+                            <child.icon size={17} />
+                            <span>{child.label}</span>
+                          </Link>
+                        ))}
+                      </div>
                     )}
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <Link
-            href={configurationNav.href}
-            onClick={() => setMobile(false)}
-            aria-current={path === configurationNav.href ? "page" : undefined}
-            className={`nav-link ${path === configurationNav.href ? "active" : ""}`}
-          >
-            <configurationNav.icon size={19} />
-            <span>{configurationNav.label}</span>
-          </Link>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </nav>
         <div className="sidebar-bottom">
           <Link
-            href="/settings"
-            onClick={() => setMobile(false)}
-            className={`nav-link ${path === "/settings" ? "active" : ""}`}
+            href={SETTINGS_NAV.href}
+            onClick={close}
+            aria-current={path === SETTINGS_NAV.href ? "page" : undefined}
+            className={`nav-link ${path === SETTINGS_NAV.href ? "active" : ""}`}
           >
-            <Settings2 size={19} />
-            Settings
+            <SETTINGS_NAV.icon size={19} />
+            <span>{SETTINGS_NAV.label}</span>
           </Link>
           <div className="sidebar-user">
             <span className="admin-avatar">HR</span>
@@ -178,8 +159,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       {mobile && (
-        <button
-          className="sidebar-overlay"
+        <PlainButton
+          className="sidebar-overlay size-full rounded-none"
           aria-label="Close navigation overlay"
           onClick={() => setMobile(false)}
         />
@@ -197,18 +178,22 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu />
             </Button>
             <span className="breadcrumb-home">PLI</span>
-            <span className="breadcrumb-divider">/</span>
-            <span>{pageName}</span>
+            {crumbs.map((c) => (
+              <span key={c} className="breadcrumb-part">
+                <span className="breadcrumb-divider">/</span>
+                <span>{c}</span>
+              </span>
+            ))}
           </div>
           <div className="topbar-tools">
-            <button
+            <PlainButton
               className="global-search"
               aria-label="Search employees and pages"
               onClick={() => setSearch(true)}
             >
-              <Search size={17} />
+              <Search className="size-[17px]" />
               <span>Search…</span>
-            </button>
+            </PlainButton>
             <Button
               variant="ghost"
               size="icon"
@@ -230,54 +215,76 @@ export function AppShell({ children }: { children: ReactNode }) {
                 }
               >
                 <Bell size={19} />
-                {pending.length > 0 && <span />}
+                {waiting > 0 && <span />}
               </PopoverTrigger>
               <PopoverContent align="end" className="w-80">
-                <h3 className="font-semibold mb-3">Pending leave requests</h3>
-                {pending.length ? (
-                  pending.map((l) => (
-                    <Link
-                      key={l.id}
-                      className="notification-item"
-                      href="/leave"
-                    >
-                      <span className="notification-icon">
-                        <Umbrella size={16} />
-                      </span>
-                      <div>
-                        <strong>
-                          {
-                            data.employees.find((e) => e.id === l.employeeId)
-                              ?.name
-                          }
-                        </strong>
-                        <p>{l.type} leave</p>
-                      </div>
-                    </Link>
-                  ))
-                ) : (
-                  <p className="muted">No pending requests.</p>
-                )}
+                <h3 className="font-semibold mb-3">Pending requests</h3>
+                {pending.map((l) => (
+                  <Link
+                    key={l.id}
+                    className="notification-item"
+                    href="/attendance?tab=leave"
+                  >
+                    <span className="notification-icon">
+                      <Umbrella size={16} />
+                    </span>
+                    <div>
+                      <strong>
+                        {
+                          data.employees.find((e) => e.id === l.employeeId)
+                            ?.name
+                        }
+                      </strong>
+                      <p>{l.type} leave</p>
+                    </div>
+                  </Link>
+                ))}
+                {corrections.map((r) => (
+                  <Link
+                    key={r.id}
+                    className="notification-item"
+                    href="/attendance?tab=requests"
+                  >
+                    <span className="notification-icon">
+                      <CalendarClock size={16} />
+                    </span>
+                    <div>
+                      <strong>
+                        {
+                          data.employees.find((e) => e.id === r.employeeId)
+                            ?.name
+                        }
+                      </strong>
+                      <p>Attendance on {prettyDate(r.date)}</p>
+                    </div>
+                  </Link>
+                ))}
+                {!waiting && <p className="muted">No pending requests.</p>}
               </PopoverContent>
             </Popover>
             <Popover>
               <PopoverTrigger
                 render={
-                  <button
+                  <PlainButton
                     className="topbar-profile"
                     aria-label="Account menu"
                   />
                 }
               >
                 <span className="admin-avatar">HR</span>
-                <ChevronDown size={14} />
+                <ChevronDown className="size-3.5" />
               </PopoverTrigger>
               <PopoverContent align="end" className="w-60">
                 <p className="font-semibold">HR Admin</p>
                 <p className="muted text-sm mb-4">PLI · Demo account</p>
-                <Link className="text-link" href="/settings">
-                  Settings
-                </Link>
+                <div className="profile-links">
+                  <Link className="text-link" href="/company">
+                    Company details
+                  </Link>
+                  <Link className="text-link" href="/settings">
+                    Settings
+                  </Link>
+                </div>
               </PopoverContent>
             </Popover>
           </div>
@@ -300,7 +307,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           autoFocus
         />
         <div className="search-results">
-          {navigation
+          {navPages()
             .filter((n) => n.label.toLowerCase().includes(query.toLowerCase()))
             .map((n) => (
               <Link key={n.href} href={n.href} onClick={() => setSearch(false)}>
@@ -315,7 +322,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               .map((e, i) => (
                 <Link
                   key={e.id}
-                  href={`/employees?search=${encodeURIComponent(e.name)}`}
+                  href={`/people?search=${encodeURIComponent(e.name)}`}
                   onClick={() => setSearch(false)}
                 >
                   <Person name={e.name} subtitle={e.role} index={i} />

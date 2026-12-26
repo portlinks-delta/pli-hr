@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useHR } from "./provider";
-import { Field, FilterSelect } from "./shared";
+import { DatePicker, Field, FilterSelect } from "./shared";
 import {
   fieldsFor,
   fieldValueLabel,
@@ -15,16 +17,10 @@ export function CustomInputs({
   scope,
   values = {},
   onChange,
-  bulk,
-  applied = [],
-  onApply,
 }: {
   scope: FieldScope;
   values?: FieldValues;
   onChange: (values: FieldValues) => void;
-  bulk?: boolean;
-  applied?: string[];
-  onApply?: (ids: string[]) => void;
 }) {
   const { data } = useHR();
   const fields = fieldsFor(data, scope);
@@ -34,16 +30,9 @@ export function CustomInputs({
       <div className="form-divider">
         <span>EXTRA DETAILS</span>
       </div>
-      {bulk && (
-        <p className="muted text-sm">
-          Select fields to apply to all targeted records. Other saved values
-          stay unchanged.
-        </p>
-      )}
       <div className="form-grid">
         {fields.map((field) => {
           const value = values[field.id];
-          const disabled = !!bulk && !applied.includes(field.id);
           const change = (v: string | number | boolean) =>
             onChange({ ...values, [field.id]: v });
           const options =
@@ -53,40 +42,20 @@ export function CustomInputs({
           return (
             <div key={field.id} className="custom-field">
               <Field
-                label={`${field.label}${field.required && !bulk ? " *" : ""}`}
+                label={`${field.label}${field.required ? " *" : ""}`}
               >
-                {bulk && (
-                  <label className="check-field">
-                    <input
-                      type="checkbox"
-                      aria-label={`Apply ${field.label}`}
-                      checked={!disabled}
-                      onChange={(e) =>
-                        onApply?.(
-                          e.target.checked
-                            ? [...applied, field.id]
-                            : applied.filter((id) => id !== field.id),
-                        )
-                      }
-                    />
-                    Apply this field
-                  </label>
-                )}
                 {field.type === "checkbox" ? (
-                  <label className="check-field">
-                    <input
-                      type="checkbox"
+                  <Label className="check-field">
+                    <Checkbox
                       aria-label={field.label}
-                      disabled={disabled}
                       checked={value === true}
-                      onChange={(e) => change(e.target.checked)}
+                      onCheckedChange={(checked) => change(checked)}
                     />
                     Yes
-                  </label>
+                  </Label>
                 ) : field.type === "dropdown" ? (
                   <FilterSelect
                     label={field.label}
-                    disabled={disabled}
                     value={String(value ?? "")}
                     onChange={change}
                     options={[
@@ -101,18 +70,18 @@ export function CustomInputs({
                       })),
                     ]}
                   />
+                ) : field.type === "date" ? (
+                  <DatePicker
+                    label={field.label}
+                    clearable={!field.required}
+                    value={String(value ?? "")}
+                    onChange={change}
+                  />
                 ) : (
                   <Input
                     aria-label={field.label}
-                    disabled={disabled}
-                    type={
-                      field.type === "number"
-                        ? "number"
-                        : field.type === "date"
-                          ? "date"
-                          : "text"
-                    }
-                    required={field.required && !bulk}
+                    type={field.type === "number" ? "number" : "text"}
+                    required={field.required}
                     step="any"
                     value={value === undefined ? "" : String(value)}
                     onChange={(e) =>
@@ -128,7 +97,7 @@ export function CustomInputs({
               {field.type === "dropdown" && (
                 <Link
                   className="text-link"
-                  href={`/configuration?section=dropdowns&list=${field.listId}`}
+                  href={`/settings?tab=fields&sub=dropdowns&list=${field.listId}`}
                 >
                   Manage options
                 </Link>
@@ -139,7 +108,7 @@ export function CustomInputs({
       </div>
       <Link
         className="text-link"
-        href={`/configuration?section=fields&area=${scope}`}
+        href={`/settings?tab=fields&sub=custom&area=${scope}`}
       >
         Manage{" "}
         {scope === "employee"

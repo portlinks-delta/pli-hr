@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Table,
   TableHeader,
@@ -49,7 +50,16 @@ import {
   type Leave,
 } from "@/lib/hr";
 
-function LeaveForm({ request, close }: { request?: Leave; close: () => void }) {
+/** `employeeId` fixes the employee, for someone applying for their own leave. */
+export function LeaveForm({
+  request,
+  employeeId,
+  close,
+}: {
+  request?: Leave;
+  employeeId?: string;
+  close: () => void;
+}) {
   const { data, update } = useHR();
   const firstType = data.config.attendance.leaveTypes.find((t) => t.active);
   const [form, setForm] = useState<Leave>(
@@ -58,7 +68,9 @@ function LeaveForm({ request, close }: { request?: Leave; close: () => void }) {
       : {
           id: crypto.randomUUID(),
           employeeId:
-            data.employees.find((e) => e.status === "Active")?.id ?? "",
+            employeeId ??
+            data.employees.find((e) => e.status === "Active")?.id ??
+            "",
           type: firstType?.name ?? "",
           typeId: firstType?.id ?? "",
           start: today(),
@@ -107,22 +119,24 @@ function LeaveForm({ request, close }: { request?: Leave; close: () => void }) {
   }
   return (
     <form className="form-stack" onSubmit={submit}>
-      <Field label="Employee">
-        <FilterSelect
-          label="Employee"
-          value={form.employeeId}
-          onChange={(employeeId) => setForm({ ...form, employeeId })}
-          options={[
-            { value: "", label: "Choose employee" },
-            ...data.employees
-              .filter((e) => e.status === "Active" || e.id === form.employeeId)
-              .map((e) => ({
-                value: e.id,
-                label: `${e.name}${e.status === "Archived" ? " (archived)" : ""}`,
-              })),
-          ]}
-        />
-      </Field>
+      {!employeeId && (
+        <Field label="Employee">
+          <FilterSelect
+            label="Employee"
+            value={form.employeeId}
+            onChange={(employeeId) => setForm({ ...form, employeeId })}
+            options={[
+              { value: "", label: "Choose employee" },
+              ...data.employees
+                .filter((e) => e.status === "Active" || e.id === form.employeeId)
+                .map((e) => ({
+                  value: e.id,
+                  label: `${e.name}${e.status === "Archived" ? " (archived)" : ""}`,
+                })),
+            ]}
+          />
+        </Field>
+      )}
       <Field label="Leave type">
         <FilterSelect
           label="Leave type"
@@ -164,7 +178,7 @@ function LeaveForm({ request, close }: { request?: Leave; close: () => void }) {
         </Field>
       </div>
       <Field label="Reason">
-        <textarea
+        <Textarea
           aria-label="Reason"
           required
           maxLength={500}
@@ -291,7 +305,7 @@ export function LeavePage() {
         title="Leave"
         description="Submit, review, edit, or cancel employee leave."
       >
-        <Link className="outline-link" href="/configuration?section=attendance">
+        <Link className="outline-link" href="/settings?tab=attendance">
           <Settings2 size={16} />
           Leave settings
         </Link>

@@ -18,7 +18,7 @@ import {
   type HRData,
 } from "@/lib/hr";
 import { Button } from "@/components/ui/button";
-import { Modal } from "./shared";
+import { FileButton, Modal } from "./shared";
 
 type Store = {
   data: HRData;
@@ -134,26 +134,21 @@ export function HRProvider({ children }: { children: ReactNode }) {
           >
             Download saved data
           </Button>
-          <label className="outline-link">
+          <FileButton
+            label="Backup file"
+            accept=".json,application/json"
+            onFile={async (file) => {
+              if (file.size > 5e6)
+                return toast.error("Choose a backup smaller than 5 MB.");
+              try {
+                restore(JSON.parse(await file.text()));
+              } catch {
+                toast.error("This file is not valid JSON.");
+              }
+            }}
+          >
             Restore backup
-            <input
-              className="sr-only"
-              type="file"
-              accept=".json,application/json"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                if (file.size > 5e6)
-                  return toast.error("Choose a backup smaller than 5 MB.");
-                try {
-                  restore(JSON.parse(await file.text()));
-                } catch {
-                  toast.error("This file is not valid JSON.");
-                }
-                e.target.value = "";
-              }}
-            />
-          </label>
+          </FileButton>
           <Button onClick={() => setConfirmReset(true)}>
             Reset sample data
           </Button>
@@ -180,13 +175,8 @@ export function HRProvider({ children }: { children: ReactNode }) {
         </Modal>
       </div>
     );
-  if (!data)
-    return (
-      <div className="loading-workspace">
-        <div className="brand-mark">PLI</div>
-        <p>Loading HR dashboard…</p>
-      </div>
-    );
+  // Saved data is read right after the first render; show nothing until then.
+  if (!data) return null;
   return (
     <HRContext.Provider value={{ data, update, restore, reset }}>
       {children}

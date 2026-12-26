@@ -1,7 +1,24 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { Search, CalendarDays, ChevronDown, Inbox } from "lucide-react";
+import {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
+import type { DropdownProps } from "react-day-picker";
+import { useRouter } from "next/navigation";
+import {
+  Search,
+  CalendarDays,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Inbox,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,8 +36,45 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
-import { dateKey, asDate, prettyDate } from "@/lib/hr";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "@/components/ui/combobox";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  asDate,
+  dateKey,
+  monthLabel,
+  prettyDate,
+  today,
+  validMonth,
+} from "@/lib/hr";
 
+/** Tabs a wrapper page supplies; PageHeading shows them under its title. */
+const PageTabsContext = createContext<ReactNode>(null);
+export function WithPageTabs({
+  tabs,
+  children,
+}: {
+  tabs: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <PageTabsContext.Provider value={tabs}>{children}</PageTabsContext.Provider>
+  );
+}
 export function PageHeading({
   title,
   description,
@@ -30,14 +84,107 @@ export function PageHeading({
   description: string;
   children?: ReactNode;
 }) {
+  const tabs = useContext(PageTabsContext);
   return (
-    <div className="page-heading">
-      <div>
-        <h1>{title}</h1>
-        <p className="muted">{description}</p>
+    <>
+      <div className="page-heading">
+        <div>
+          <h1>{title}</h1>
+          <p className="muted">{description}</p>
+        </div>
+        <div className="heading-actions">{children}</div>
       </div>
-      <div className="heading-actions">{children}</div>
-    </div>
+      {tabs}
+    </>
+  );
+}
+export type TabOption = { key: string; label: string };
+export function PageTabs({
+  tabs,
+  value,
+  label,
+  href,
+  variant = "main",
+}: {
+  tabs: TabOption[];
+  value: string;
+  label: string;
+  href: (key: string) => string;
+  variant?: "main" | "pill";
+}) {
+  const router = useRouter();
+  return (
+    <Tabs
+      value={value}
+      onValueChange={(key) => router.push(href(String(key)), { scroll: false })}
+    >
+      <TabsList
+        aria-label={label}
+        className={
+          variant === "pill" ? "page-tabs pill" : "page-tabs settings-tabs"
+        }
+      >
+        {tabs.map((t) => (
+          <TabsTrigger key={t.key} value={t.key}>
+            {t.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
+  );
+}
+/** A shadcn button without the standard size, for controls with their own class. */
+export function PlainButton({
+  className = "",
+  ...props
+}: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="ghost"
+      data-slot="plain-button"
+      className={`h-auto border-0 p-0 hover:bg-transparent aria-expanded:bg-transparent disabled:pointer-events-auto disabled:opacity-100 dark:hover:bg-transparent ${className}`}
+      {...props}
+    />
+  );
+}
+/** A shadcn button that opens the file chooser. */
+export function FileButton({
+  label,
+  accept,
+  onFile,
+  className,
+  children,
+}: {
+  label: string;
+  accept: string;
+  onFile: (file: File) => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        className={className}
+        onClick={() => input.current?.click()}
+      >
+        {children}
+      </Button>
+      <Input
+        ref={input}
+        type="file"
+        className="hidden"
+        aria-label={label}
+        accept={accept}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) onFile(file);
+        }}
+      />
+    </>
   );
 }
 export function Status({ value }: { value: string }) {
@@ -159,41 +306,110 @@ export function FilterSelect({
   options: (string | { value: string; label: string; disabled?: boolean })[];
   disabled?: boolean;
 }) {
+  const items = options.map((o) =>
+    typeof o === "string" ? { value: o, label: o, disabled: false } : o,
+  );
   return (
-    <div className="native-select">
-      <select
-        aria-label={label}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
+    <Select
+      items={items}
+      value={value}
+      disabled={disabled}
+      onValueChange={(v) => onChange(String(v ?? ""))}
+    >
+      <SelectTrigger aria-label={label} className="filter-select">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent
+        align="start"
+        alignItemWithTrigger={false}
+        className="max-h-[min(20rem,var(--available-height))] w-auto max-w-(--available-width) min-w-(--anchor-width)"
       >
-        {options.map((option) => {
-          const v = typeof option === "string" ? option : option.value;
-          return (
-            <option
-              key={v}
-              value={v}
-              disabled={typeof option !== "string" && option.disabled}
-            >
-              {typeof option === "string" ? option : option.label}
-            </option>
-          );
-        })}
-      </select>
-      <ChevronDown size={14} />
-    </div>
+        <SelectGroup>
+          {items.map((o) => (
+            <SelectItem key={o.value} value={o.value} disabled={o.disabled}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  );
+}
+/** A dropdown you can type in to search. */
+export function SearchSelect({
+  label,
+  value,
+  onChange,
+  options,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+  placeholder?: string;
+}) {
+  return (
+    <Combobox
+      items={options}
+      value={options.find((o) => o.value === value) ?? null}
+      onValueChange={(o) => onChange(o?.value ?? "")}
+    >
+      <ComboboxInput
+        aria-label={label}
+        placeholder={placeholder}
+        className="w-full"
+      />
+      <ComboboxContent>
+        <ComboboxEmpty>No matches found.</ComboboxEmpty>
+        <ComboboxList>
+          {(o: { value: string; label: string }) => (
+            <ComboboxItem key={o.value} value={o}>
+              {o.label}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  );
+}
+/** Month and year choices inside the calendar, in place of the browser's own. */
+function CalendarDropdown({
+  options = [],
+  value,
+  onChange,
+  "aria-label": label = "",
+}: DropdownProps) {
+  return (
+    <FilterSelect
+      label={label}
+      value={String(value)}
+      onChange={(v) =>
+        onChange?.({ target: { value: v } } as ChangeEvent<HTMLSelectElement>)
+      }
+      options={options.map((o) => ({
+        value: String(o.value),
+        label: o.label,
+        disabled: o.disabled,
+      }))}
+    />
   );
 }
 export function DatePicker({
   value,
   onChange,
   label = "Choose date",
+  clearable = false,
+  disabled,
 }: {
   value: string;
   onChange: (date: string) => void;
   label?: string;
+  clearable?: boolean;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const year = asDate(today()).getFullYear();
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -201,17 +417,22 @@ export function DatePicker({
           <Button
             variant="outline"
             aria-label={label}
+            disabled={disabled}
             className="date-picker"
           />
         }
       >
         <CalendarDays size={16} />
-        {value ? prettyDate(value) : label}
+        {value ? prettyDate(value) : "Choose date"}
         <ChevronDown size={14} />
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
           mode="single"
+          captionLayout="dropdown"
+          startMonth={new Date(year - 100, 0)}
+          endMonth={new Date(year + 10, 11)}
+          components={{ Dropdown: CalendarDropdown }}
           selected={value ? asDate(value) : undefined}
           defaultMonth={value ? asDate(value) : undefined}
           onSelect={(d) => {
@@ -221,6 +442,97 @@ export function DatePicker({
             }
           }}
         />
+        {clearable && value && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              onChange("");
+              setOpen(false);
+            }}
+          >
+            Clear date
+          </Button>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+/** Chooses a month as YYYY-MM. */
+export function MonthPicker({
+  value,
+  onChange,
+  label,
+}: {
+  value: string;
+  onChange: (month: string) => void;
+  label: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = validMonth(value) ? value : today().slice(0, 7);
+  const [year, setYear] = useState(Number(selected.slice(0, 4)));
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setYear(Number(selected.slice(0, 4)));
+        setOpen(next);
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            aria-label={`${label}: ${monthLabel(selected)}`}
+            className="date-picker month-picker"
+          />
+        }
+      >
+        <CalendarDays size={16} />
+        {monthLabel(selected)}
+        <ChevronDown size={14} />
+      </PopoverTrigger>
+      <PopoverContent className="w-64" align="start">
+        <div className="flex items-center justify-between">
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Previous year"
+            onClick={() => setYear(year - 1)}
+          >
+            <ChevronLeft />
+          </Button>
+          <strong className="text-sm font-medium" aria-live="polite">
+            {year}
+          </strong>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Next year"
+            onClick={() => setYear(year + 1)}
+          >
+            <ChevronRight />
+          </Button>
+        </div>
+        <div className="grid grid-cols-3 gap-1">
+          {Array.from({ length: 12 }, (_, i) => {
+            const month = `${year}-${String(i + 1).padStart(2, "0")}`;
+            return (
+              <Button
+                key={month}
+                variant={month === selected ? "default" : "ghost"}
+                aria-label={monthLabel(month)}
+                aria-pressed={month === selected}
+                onClick={() => {
+                  onChange(month);
+                  setOpen(false);
+                }}
+              >
+                {prettyDate(`${month}-01`, { month: "short" })}
+              </Button>
+            );
+          })}
+        </div>
       </PopoverContent>
     </Popover>
   );

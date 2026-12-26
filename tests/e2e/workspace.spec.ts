@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { choose } from "./helpers";
 import { seedData, lastMonth, workingDates } from "../../lib/hr";
 
 test("PLI dark mode works across pages and is saved after reload", async ({
@@ -54,13 +55,13 @@ test("PLI dark mode works across pages and is saved after reload", async ({
     page.getByRole("button", { name: "Switch to light mode", exact: true }),
   ).toBeVisible();
   for (const [path, title] of [
-    ["/employees", "Employees"],
+    ["/people", "People"],
     ["/payroll", "Payroll"],
     ["/payslips", "Payslips"],
     ["/calendar", "Calendar"],
     ["/reports", "Reports"],
     ["/settings", "Settings"],
-    ["/configuration", "Configuration"],
+    ["/company", "Company"],
   ]) {
     await page.goto(path);
     await expect(
@@ -120,7 +121,7 @@ test("all core pages load without browser errors", async ({ page }) => {
   page.on("pageerror", (e) => errors.push(e.message));
   for (const [path, title] of [
     ["/", "Dashboard"],
-    ["/employees", "Employees"],
+    ["/people", "People"],
     ["/attendance", "Attendance"],
     ["/leave", "Leave"],
     ["/payroll", "Payroll"],
@@ -151,7 +152,7 @@ test("all core pages load without browser errors", async ({ page }) => {
   });
 });
 
-test("add and edit employee, persist after reload, and export CSV", async ({
+test("add and edit employee, persist after reload, and export Excel", async ({
   page,
 }) => {
   await page.goto("/employees");
@@ -163,9 +164,10 @@ test("add and edit employee, persist after reload, and export CSV", async ({
   await dialog
     .getByRole("textbox", { name: "Work email", exact: true })
     .fill("test@pli.example");
-  await dialog
-    .getByRole("combobox", { name: "Job title", exact: true })
-    .selectOption({label:"Product Designer"});
+  await choose(
+    dialog.getByRole("combobox", { name: "Job title", exact: true }),
+    "Product Designer",
+  );
   await dialog
     .getByRole("button", { name: "Add employee", exact: true })
     .click();
@@ -177,9 +179,10 @@ test("add and edit employee, persist after reload, and export CSV", async ({
   await page
     .getByRole("button", { name: "Edit Test Teammate", exact: true })
     .click();
-  await dialog
-    .getByRole("combobox", { name: "Job title", exact: true })
-    .selectOption({label:"Financial Analyst"});
+  await choose(
+    dialog.getByRole("combobox", { name: "Job title", exact: true }),
+    "Financial Analyst",
+  );
   await dialog
     .getByRole("button", { name: "Save changes", exact: true })
     .click();
@@ -192,7 +195,7 @@ test("add and edit employee, persist after reload, and export CSV", async ({
   ).toBeVisible();
   const downloaded = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export team", exact: true }).click();
-  expect((await downloaded).suggestedFilename()).toBe("employees.csv");
+  expect((await downloaded).suggestedFilename()).toBe("employees.xlsx");
 });
 
 test("approve leave and show it on attendance and calendar", async ({
@@ -208,9 +211,10 @@ test("approve leave and show it on attendance and calendar", async ({
   await expect(
     page.getByRole("heading", { name: "Calendar", exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("combobox", { name: "Calendar event filter", exact: true })
-    .selectOption("Leave");
+  await choose(
+    page.getByRole("combobox", { name: "Calendar event filter", exact: true }),
+    "Leave",
+  );
   // Leave may fall in the following month near month-end; navigate to its date using the visible calendar.
   const stored = await page.evaluate(
     () =>
@@ -349,17 +353,17 @@ test("mobile navigation, layouts, and settings work", async ({ page }) => {
     .click();
   await page
     .getByRole("navigation", { name: "Main navigation", exact: true })
-    .getByRole("link", { name: "Employees", exact: true })
+    .getByRole("link", { name: "People", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Employees", exact: true }),
+    page.getByRole("heading", { name: "People", exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
-  await page.goto("/settings");
+  await page.goto("/company");
   await page
     .getByRole("textbox", { name: "Company name", exact: true })
     .fill("PLI Test Company");
@@ -379,9 +383,10 @@ test("quick check-in, inline attendance pills, and 3-step payroll sync prototype
   await expect(
     page.getByText("Mark attendance for today", { exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("combobox", { name: "Quick punch shift", exact: true })
-    .selectOption("shift-10-7");
+  await choose(
+    page.getByRole("combobox", { name: "Quick punch shift", exact: true }),
+    "10:00 AM – 7:00 PM",
+  );
   await page.getByRole("button", { name: "Check in", exact: true }).click();
   await page.getByRole("button", { name: "Check out", exact: true }).click();
   await page.screenshot({

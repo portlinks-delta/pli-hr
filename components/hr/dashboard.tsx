@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { useHR } from "./provider";
+import { downloadExcel } from "./excel";
 import { PageHeading, Panel, Person, Metric, Empty } from "./shared";
 import {
   asDate,
@@ -26,7 +27,6 @@ import {
   compactMoney,
   departmentNames,
   isEmployed,
-  downloadCSV,
   monthLabel,
   payrollTotal,
   prettyDate,
@@ -102,7 +102,7 @@ export function Dashboard() {
         <Button
           variant="outline"
           onClick={() =>
-            downloadCSV("workspace-overview.csv", [
+            downloadExcel("workspace-overview.xlsx", [
               ["Metric", "Value"],
               ["Active employees", active.length],
               ["Present today", present],
@@ -115,7 +115,7 @@ export function Dashboard() {
           <Download size={16} />
           Export overview
         </Button>
-        <Link className="primary-link" href="/employees?new=1">
+        <Link className="primary-link" href="/people?new=1">
           <Plus size={16} />
           Add employee
         </Link>
@@ -275,7 +275,7 @@ export function Dashboard() {
           </div>
           <div className="panel-bottom">
             <span>Active employees by department</span>
-            <Link href="/employees">
+            <Link href="/people">
               View team
               <ChevronRight size={14} />
             </Link>
@@ -287,7 +287,7 @@ export function Dashboard() {
           title="Leave requests"
           description="Requests waiting for approval"
           action={
-            <Link className="text-link" href="/leave">
+            <Link className="text-link" href="/attendance?tab=leave">
               View all<span className="count-chip">{pending.length}</span>
             </Link>
           }
@@ -336,7 +336,7 @@ export function Dashboard() {
           title="On the calendar"
           description="Company events and holidays"
           action={
-            <Link className="text-link" href="/calendar">
+            <Link className="text-link" href="/attendance?tab=calendar">
               View calendar
             </Link>
           }
@@ -354,7 +354,7 @@ export function Dashboard() {
               <p className="eyebrow">COMING UP</p>
               {events.map((e) => (
                 <Link
-                  href={`/calendar?date=${e.date}`}
+                  href={`/attendance?tab=calendar&date=${e.date}`}
                   key={e.id}
                   className="upcoming-event"
                 >

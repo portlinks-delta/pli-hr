@@ -27,6 +27,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useHR } from "./provider";
+import { downloadExcel } from "./excel";
 import {
   PageHeading,
   Panel,
@@ -34,6 +35,7 @@ import {
   Status,
   SearchInput,
   FilterSelect,
+  PlainButton,
   Modal,
   Field,
   DatePicker,
@@ -43,7 +45,6 @@ import {
 import {
   departmentNames,
   deleteEmployee,
-  downloadCSV,
   money,
   prettyDate,
   today,
@@ -53,6 +54,8 @@ import {
 import { CustomValues } from "./custom-inputs";
 import { customHeaders, customColumns } from "@/lib/hr";
 import { EmployeeForm } from "./employee-form";
+import { BulkImport } from "./bulk-import";
+import { employeeTemplate, importEmployees } from "@/lib/hr";
 
 export function Employees() {
   const { data, update } = useHR();
@@ -85,13 +88,13 @@ export function Employees() {
   return (
     <>
       <PageHeading
-        title="Employees"
+        title="People"
         description="Add employees, update details, and manage salaries."
       >
         <Button
           variant="outline"
           onClick={() =>
-            downloadCSV("employees.csv", [
+            downloadExcel("employees.xlsx", [
               [
                 "Employee ID",
                 "Name",
@@ -126,6 +129,19 @@ export function Employees() {
           <Download size={16} />
           Export team
         </Button>
+        <BulkImport
+          title="Import employees"
+          description="Add or update many employees at once from an Excel file. Employees are matched by employee number. Blank cells keep the current value, and new departments, job titles, and locations are created."
+          templateName="employees-template.xlsx"
+          template={employeeTemplate}
+          modes={[
+            { value: "add-update", label: "Update the existing employee" },
+            { value: "add-only", label: "Skip it (add new employees only)" },
+          ]}
+          run={(d, table, mode) =>
+            importEmployees(d, table, mode as "add-update" | "add-only")
+          }
+        />
         <Button onClick={() => setEdit("new")}>
           <Plus size={16} />
           Add employee
@@ -201,9 +217,9 @@ export function Employees() {
             {rows.map((e, i) => (
               <TableRow key={e.id}>
                 <TableCell>
-                  <button className="text-left" onClick={() => setProfile(e)}>
+                  <PlainButton className="text-left" onClick={() => setProfile(e)}>
                     <Person name={e.name} subtitle={e.role} index={i} />
-                  </button>
+                  </PlainButton>
                 </TableCell>
                 <TableCell>{e.department}</TableCell>
                 <TableCell>
@@ -424,7 +440,7 @@ export function Employees() {
         open={!!remove}
         onOpenChange={(v) => !v && setRemove(null)}
         title="Delete employee?"
-        description="This permanently removes the employee, attendance, leave requests, and draft payroll rows. Finalized payslips keep their saved details."
+        description="This permanently removes the employee, attendance, leave requests, documents, loans, and draft payroll rows. Finalized payslips keep their saved details."
       >
         <p className="font-medium">{remove?.name}</p>
         <p className="muted text-sm">
@@ -432,6 +448,10 @@ export function Employees() {
           attendance entries ·{" "}
           {data.leaves.filter((l) => l.employeeId === remove?.id).length} leave
           requests ·{" "}
+          {(data.documents ?? []).filter((d) => d.employeeId === remove?.id).length}{" "}
+          documents ·{" "}
+          {(data.loans ?? []).filter((l) => l.employeeId === remove?.id).length}{" "}
+          loans ·{" "}
           {
             data.payrolls.filter(
               (p) =>

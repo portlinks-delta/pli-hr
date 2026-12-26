@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Calendar } from "@/components/ui/calendar";
 import { useHR } from "./provider";
 import {
@@ -116,7 +117,7 @@ export function EventForm({
         )}
       </div>
       <Field label="Description">
-        <textarea
+        <Textarea
           aria-label="Event description"
           placeholder="Enter event details"
           maxLength={1000}
@@ -176,7 +177,7 @@ export function CalendarPage() {
             date: dateKey(d),
             category: "Leave",
             description: l.reason,
-            href: "/leave",
+            href: "/attendance?tab=leave",
           };
         }),
       ),

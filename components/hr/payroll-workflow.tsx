@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
+  ChevronDown,
   Download,
   Plus,
   Wallet,
@@ -17,6 +18,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -27,6 +33,8 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useHR } from "./provider";
+import { downloadExcel } from "./excel";
+import { BulkImport } from "./bulk-import";
 import { CustomInputs } from "./custom-inputs";
 import {
   customValuesError,
@@ -44,10 +52,10 @@ import {
   Empty,
   Modal,
   SearchInput,
+  MonthPicker,
   Field,
 } from "./shared";
 import {
-  downloadCSV,
   lastMonth,
   makePayroll,
   money,
@@ -62,6 +70,8 @@ import {
   workingDates,
   type PayRow,
   type Payroll,
+  payrollTemplate,
+  importPayrollAdjustments,
 } from "@/lib/hr";
 
 function exportPayroll(p: Payroll, data: HRData) {
@@ -73,7 +83,7 @@ function exportPayroll(p: Payroll, data: HRData) {
           ),
         ]
       : fieldsFor(data, "payroll").map((f) => f.label);
-  downloadCSV(`payroll-${p.month}.csv`, [
+  downloadExcel(`payroll-${p.month}.xlsx`, [
     [
       "Employee ID",
       "Name",
@@ -391,6 +401,9 @@ export function PayrollPage() {
   const monthWorkDays = validMonth(month) ? workingDates(data, month).length : 0;
   const missingEntriesCount =
     run?.rows.reduce((s, r) => s + (r.missingDates?.length ?? 0), 0) ?? 0;
+  // The earliest day still to be marked, so Attendance opens where work is needed.
+  const firstMissing =
+    run?.rows.flatMap((r) => r.missingDates ?? []).sort()[0] ?? `${month}-01`;
   const totalUnpaidDays =
     run?.rows.reduce((s, r) => s + (r.unpaidDays ?? 0), 0) ?? 0;
   const step1Done =
@@ -489,7 +502,7 @@ export function PayrollPage() {
         title="Payroll"
         description="Calculate monthly pay from employee salaries and completed attendance."
       >
-        <Link className="outline-link" href="/configuration?section=payroll">
+        <Link className="outline-link" href="/settings?tab=payroll">
           <Settings2 size={16} />
           Payroll settings
         </Link>
@@ -501,14 +514,11 @@ export function PayrollPage() {
       <div className="payroll-month-bar">
         <div>
           <span className="muted">Payroll month</span>
-          <Input
-            aria-label="Payroll month"
-            type="month"
-            min="1900-01"
-            max="9998-12"
+          <MonthPicker
+            label="Payroll month"
             value={month}
-            onChange={(e) => {
-              setMonth(e.target.value);
+            onChange={(next) => {
+              setMonth(next);
               setSearch("");
             }}
           />
@@ -526,8 +536,18 @@ export function PayrollPage() {
                 onClick={() => exportPayroll(run, data)}
               >
                 <Download size={16} />
-                Export CSV
+                Export Excel
               </Button>
+              <BulkImport
+                label="Import adjustments"
+                title={`Import payroll adjustments · ${month}`}
+                description="Update bonus, overtime hours, and salary item amounts for this draft from an Excel file. The template lists every employee in the run. Blank cells keep the current value."
+                templateName={`payroll-${month}-adjustments.xlsx`}
+                template={(d) => payrollTemplate(d, month)}
+                run={(d, table) => importPayrollAdjustments(d, table, month)}
+                disabled={run.status !== "Draft"}
+                disabledReason="Reopen this payroll to import adjustments."
+              />
               {run.status === "Draft" ? (
                 <>
                   <Button
@@ -668,9 +688,9 @@ export function PayrollPage() {
             <div className="heading-actions">
               <Link
                 className="outline-link"
-                href={`/attendance?month=${month}`}
+                href={`/attendance?date=${firstMissing}`}
               >
-                Open monthly attendance
+                Open attendance
               </Link>
               {stale && (
                 <Button onClick={() => setAction("recalculate")}>
@@ -679,20 +699,28 @@ export function PayrollPage() {
               )}
             </div>
             {run!.rows.some((r) => r.missingDates?.length) && (
-              <details className="missing-attendance">
-                <summary>View missing attendance by employee</summary>
+              <Collapsible className="missing-attendance">
+                <CollapsibleTrigger render={<Button variant="link" />}>
+                  View missing attendance by employee
+                  <ChevronDown size={14} />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
                 {run!.rows
                   .filter((r) => r.missingDates?.length)
                   .map((r) => (
                     <Link
                       key={r.employeeId}
-                      href={`/attendance?month=${month}&employee=${r.employeeId}`}
+                      href={`/attendance?date=${r.missingDates![0]}&employee=${r.employeeId}`}
                     >
                       <span>{r.name}</span>
-                      <span>{r.missingDates!.length} missing days</span>
+                      <span>
+                        {r.missingDates!.length} missing days · from{" "}
+                        {prettyDate(r.missingDates![0])}
+                      </span>
                     </Link>
                   ))}
-              </details>
+                </CollapsibleContent>
+              </Collapsible>
             )}
           </div>
         </Panel>
