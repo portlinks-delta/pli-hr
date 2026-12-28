@@ -2,6 +2,7 @@ import type { CompanyKyc, CompanyProfile } from "./company.ts";
 import type { EmployeeDocument } from "./documents.ts";
 import type { AttendanceRequest } from "./requests.ts";
 import type { SalaryStructure } from "./salary.ts";
+import type { AttendanceMode, MachinePunch, PunchMachine } from "./machines.ts";
 import {
   removeFromApprovals,
   type ApprovalRequest,
@@ -70,6 +71,8 @@ export type Configuration = {
     timings: AttendanceTiming[];
     defaultTimingId?: string;
     sixDayWeekApplied?: boolean;
+    /** Missing means the punch machine. */
+    mode?: AttendanceMode;
   };
   payroll: {
     payday: number;
@@ -121,6 +124,8 @@ export type Attendance = {
   checkOut?: string;
   note?: string;
   customValues?: FieldValues;
+  /** Missing means marked by hand, which a machine sync never changes. */
+  source?: "machine";
 };
 export type Leave = {
   id: string;
@@ -209,6 +214,8 @@ export type HRData = {
   attendanceRequests?: AttendanceRequest[];
   employeeDrafts?: EmployeeDraft[];
   approvals?: ApprovalRequest[];
+  machines?: PunchMachine[];
+  machinePunches?: MachinePunch[];
 };
 export const departments = [
   "Engineering",
@@ -650,6 +657,8 @@ export function payrollSourceKey(data: HRData, month: string) {
       .sort(),
     attendance: data.attendance
       .filter((a) => a.date.startsWith(month))
+      // Who recorded a day does not affect pay.
+      .map(({ source: _source, ...a }) => a)
       .sort((a, b) =>
         `${a.employeeId}${a.date}`.localeCompare(`${b.employeeId}${b.date}`),
       ),
@@ -862,6 +871,9 @@ export function deleteEmployee(source: HRData, id: string): HRData {
       attendanceRequests: data.attendanceRequests.filter(
         (r) => r.employeeId !== id,
       ),
+    }),
+    ...(data.machinePunches && {
+      machinePunches: data.machinePunches.filter((p) => p.employeeId !== id),
     }),
     payrolls: data.payrolls.map((p) =>
       p.status === "Draft"

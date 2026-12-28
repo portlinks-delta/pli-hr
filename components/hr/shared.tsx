@@ -104,19 +104,27 @@ export function PageTabs({
   value,
   label,
   href,
+  onChange,
   variant = "main",
 }: {
   tabs: TabOption[];
   value: string;
   label: string;
-  href: (key: string) => string;
+  /** Where each tab goes, for tabs kept in the address. */
+  href?: (key: string) => string;
+  /** Used instead of `href` for tabs that save a setting. */
+  onChange?: (key: string) => void;
   variant?: "main" | "pill";
 }) {
   const router = useRouter();
   return (
     <Tabs
       value={value}
-      onValueChange={(key) => router.push(href(String(key)), { scroll: false })}
+      onValueChange={(key) =>
+        href
+          ? router.push(href(String(key)), { scroll: false })
+          : onChange?.(String(key))
+      }
     >
       <TabsList
         aria-label={label}
@@ -195,11 +203,11 @@ export function FileButton({
   );
 }
 export function Status({ value }: { value: string }) {
-  const tone = ["Active", "Present", "Approved", "Finalized", "Enabled", "Verified"].includes(value)
+  const tone = ["Active", "Present", "Approved", "Finalized", "Enabled", "Verified", "Connected"].includes(value)
     ? "green"
     : ["Pending", "Draft", "Personal", "In progress"].includes(value)
       ? "amber"
-      : ["Absent", "Rejected", "Archived", "Cancelled", "Inactive", "Withdrawn"].includes(
+      : ["Absent", "Rejected", "Archived", "Cancelled", "Inactive", "Withdrawn", "Offline"].includes(
             value,
           )
         ? "rose"

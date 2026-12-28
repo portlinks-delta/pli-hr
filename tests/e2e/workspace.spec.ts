@@ -380,6 +380,7 @@ test("quick check-in, inline attendance pills, and 3-step payroll sync prototype
   page,
 }) => {
   await page.goto("/attendance");
+  await page.getByRole("tab", { name: "Manual", exact: true }).click();
   await expect(
     page.getByText("Mark attendance for today", { exact: true }),
   ).toBeVisible();

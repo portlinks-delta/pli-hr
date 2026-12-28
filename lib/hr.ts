@@ -119,6 +119,10 @@ export function seedData(): HRData {
               checkOut: shift.end,
             }
           : {}),
+        // Today came from the machines, so a sync can update it.
+        ...(back === 0 && status === "Present" && e.location !== "Remote"
+          ? { source: "machine" as const }
+          : {}),
       });
     });
   }
@@ -223,5 +227,7 @@ export * from "./excel.ts";
 export * from "./loans.ts";
 export * from "./requests.ts";
 export * from "./punch.ts";
+export * from "./machines.ts";
+export * from "./permissions.ts";
 export * from "./salary.ts";
 export * from "./approvals.ts";

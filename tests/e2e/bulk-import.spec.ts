@@ -51,6 +51,7 @@ test("every export and template downloads as an Excel file", async ({ page }) =>
 
 test("attendance and payroll pages offer bulk import", async ({ page }) => {
   await page.goto("/attendance");
+  await page.getByRole("tab", { name: "Manual", exact: true }).click();
   await expect(page.getByRole("button", { name: "Import", exact: true })).toBeVisible();
   await page.goto("/payroll");
   await expect(page.getByRole("button", { name: "Import adjustments" })).toBeVisible();

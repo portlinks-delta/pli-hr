@@ -24,6 +24,7 @@ import { companyProfileErrors, isCompanyProfile, kycError } from "./company.ts";
 import { isEmployeeDocument } from "./documents.ts";
 import { loanError } from "./loans.ts";
 import { isAttendanceRequest } from "./requests.ts";
+import { isMachinePunch, isPunchMachine } from "./machines.ts";
 import { isApprovalRequest, isWorkflows } from "./approvals.ts";
 import { isSalaryStructure, TAXABLE } from "./salary.ts";
 
@@ -344,6 +345,26 @@ export function assertValidData(data: HRData) {
       "Invalid loan records.",
     );
   }
+  if (data.machines !== undefined) {
+    requireCondition(
+      Array.isArray(data.machines) && data.machines.every(isPunchMachine),
+      "Invalid punch machine.",
+    );
+    unique(
+      data.machines.map((m) => m.id),
+      "Duplicate punch machine IDs.",
+    );
+  }
+  if (data.machinePunches !== undefined) {
+    const owners = new Set(data.employees.map((e) => e.id));
+    requireCondition(
+      Array.isArray(data.machinePunches) &&
+        data.machinePunches.every(
+          (p) => isMachinePunch(p) && owners.has(p.employeeId),
+        ),
+      "Invalid machine punches.",
+    );
+  }
   if (data.attendanceRequests !== undefined) {
     const owners = new Set(data.employees.map((e) => e.id));
     requireCondition(
@@ -442,6 +463,11 @@ export function assertValidData(data: HRData) {
     );
   }
   const attendance = data.config.attendance;
+  requireCondition(
+    attendance.mode === undefined ||
+      ["machine", "manual"].includes(attendance.mode),
+    "Invalid attendance mode.",
+  );
   requireCondition(
     Array.isArray(attendance.workdays) &&
       attendance.workdays.length > 0 &&
@@ -673,7 +699,8 @@ export function assertValidData(data: HRData) {
         (a.checkOut === undefined ||
           a.checkOut === "" ||
           validTime(a.checkOut)) &&
-        (a.note === undefined || text(a.note)),
+        (a.note === undefined || text(a.note)) &&
+        (a.source === undefined || a.source === "machine"),
     ),
     "Invalid attendance record or employee reference.",
   );

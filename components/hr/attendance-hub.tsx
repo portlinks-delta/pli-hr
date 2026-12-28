@@ -6,6 +6,7 @@ import { AttendancePage } from "./attendance";
 import { AttendanceRequestsPage } from "./attendance-requests";
 import { CalendarPage } from "./calendar-page";
 import { LeavePage } from "./leave";
+import { MachinesPage } from "./machines";
 import { useHR } from "./provider";
 import { PageTabs, WithPageTabs } from "./shared";
 import { pendingRequests } from "@/lib/hr";
@@ -15,6 +16,7 @@ const tabs = [
   { key: "calendar", label: "Calendar" },
   { key: "leave", label: "Leave" },
   { key: "requests", label: "Requests" },
+  { key: "machines", label: "Machines" },
 ];
 
 function AttendanceHubContent() {
@@ -45,6 +47,8 @@ function AttendanceHubContent() {
           <LeavePage />
         ) : tab === "requests" ? (
           <AttendanceRequestsPage />
+        ) : tab === "machines" ? (
+          <MachinesPage />
         ) : (
           <AttendancePage />
         )}

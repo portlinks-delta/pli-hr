@@ -17,6 +17,7 @@ const fits = (page: Page) =>
 
 test("an employee checks in and out, moves between months, and applies for leave", async ({ page }) => {
   const data = seedData();
+  data.config.attendance.mode = "manual";
   data.config.attendance.workdays = [0, 1, 2, 3, 4, 5, 6];
   data.events = [];
   data.leaves = [];

@@ -43,10 +43,12 @@ import {
 import { DocumentDetails, UploadForm } from "./documents";
 import { LoanDetails } from "./loans";
 import { MyAttendanceDays, MyLeave } from "./my-requests";
+import { PunchTimes } from "./machines";
 import { PayslipDetail } from "./payroll";
 import {
   asDate,
   attendanceFor,
+  attendanceMode,
   dateKey,
   dateRange,
   fileSizeLabel,
@@ -366,6 +368,7 @@ function recentMonths(count = 12) {
 function TodayPunch({ employee }: { employee: Employee }) {
   const { data, update } = useHR();
   const day = today();
+  const byMachine = attendanceMode(data) === "machine";
   const blocked = requestDayError(data, employee.id, day);
   const status = attendanceFor(data, employee.id, day);
   const record = ["Present", "Remote"].includes(status)
@@ -379,7 +382,10 @@ function TodayPunch({ employee }: { employee: Employee }) {
     <section className="quick-punch-card" aria-label="Mark attendance">
       <div className="quick-punch-info">
         <div className="quick-punch-title">
-          <strong>Mark attendance for today ({prettyDate(day)})</strong>
+          <strong>
+            {byMachine ? "Attendance" : "Mark attendance"} for today (
+            {prettyDate(day)})
+          </strong>
           {status !== "Unmarked" && <Status value={status} />}
         </div>
         <p className="muted text-sm">
@@ -391,12 +397,19 @@ function TodayPunch({ employee }: { employee: Employee }) {
                     : " · Not checked out yet"
                 }`
               : status === "Absent"
-                ? "You are marked absent. Check in if this is wrong."
+                ? byMachine
+                  ? "You are marked absent."
+                  : "You are marked absent. Check in if this is wrong."
                 : "Not marked yet.")}
         </p>
+        <PunchTimes data={data} employeeId={employee.id} date={day} />
       </div>
       <div className="quick-punch-controls">
-        {record?.checkIn ? (
+        {byMachine ? (
+          <span className="muted text-sm">
+            Attendance is recorded by the punch machine.
+          </span>
+        ) : record?.checkIn ? (
           <Button disabled={!!blocked} onClick={() => mark("out")}>
             <LogOut size={16} />
             {record.checkOut ? "Update check-out" : "Check out"}

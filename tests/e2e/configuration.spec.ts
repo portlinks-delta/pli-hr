@@ -6,6 +6,8 @@ import { seedData, lastMonth, monthLabel, workingDates, today, type HRData } fro
 
 function singleEmployee() {
   const data = seedData(); data.employees = [data.employees[0]];
+  // These tests mark attendance by hand.
+  data.config.attendance.mode = 'manual';
   data.attendance = data.attendance.filter(a => a.employeeId === data.employees[0].id); data.leaves = [];
   data.payrolls = data.payrolls.map(p => ({ ...p, rows: p.rows.filter(r => r.employeeId === data.employees[0].id) }));
   return data;

@@ -3191,6 +3191,40 @@ a {
   font-weight: 600;
   color: var(--foreground);
 }
+.attendance-mode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.attendance-mode .page-tabs.pill {
+  width: fit-content;
+  margin: 0;
+}
+.quick-punch-row {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+details.source-note > summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.attendance-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.source-note {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+}
 .quick-punch-status {
   display: inline-flex;
   align-items: center;
@@ -3222,6 +3256,33 @@ a {
   flex-wrap: wrap;
   gap: 16px;
   color: var(--muted-foreground);
+}
+.attendance-summary-counts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.attendance-summary-counts > span::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+}
+.attendance-summary-counts > .present::before {
+  background: var(--success);
+}
+.attendance-summary-counts > .remote::before {
+  background: var(--link);
+}
+.attendance-summary-counts > .absent::before {
+  background: var(--destructive);
+}
+.attendance-summary-counts > .unmarked::before {
+  background: var(--warning);
+}
+.attendance-sync-status.missing {
+  color: var(--warning);
 }
 .attendance-summary-counts strong {
   color: var(--foreground);

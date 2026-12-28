@@ -28,7 +28,9 @@ Use the moon/sun button in the top bar to switch themes. Your preference is save
 ## People, attendance, and documents
 
 - People has tabs for active, full-time, part-time, draft, and archived employees. Drafts stay out of attendance and payroll until you add them.
-- Employees check in and out from My Attendance. Today saves the actual time; quick punches for earlier days use the shift times.
+- Attendance comes from the punch machines by default and is read-only. Sync now collects a day's punches: the first is the check-in and the last is the check-out. A day without punches stays unmarked. Attendance > Machines lists the sample devices; no real device is connected.
+- Switch to Manual on the Attendance page to mark attendance or correct a time. The setting applies to the whole company. Entries made by hand are never changed by a sync, and changing a machine record needs a reason.
+- In Manual, employees check in and out from My Attendance. Today saves the actual time; quick punches for earlier days use the shift times.
 - Uploaded documents are stored in this browser (IndexedDB). JSON backups include their details but not the files.
 
 ## Salary from CTC

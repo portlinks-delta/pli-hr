@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/hr.test.mjs tests/features.test.mjs",
+    "test": "node --test tests/hr.test.mjs tests/features.test.mjs tests/machines.test.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

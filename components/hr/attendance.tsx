@@ -13,6 +13,8 @@ import {
   LogOut,
   ArrowRight,
   CheckCircle2,
+  CircleAlert,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -38,8 +40,10 @@ import {
   type FieldValues,
 } from "@/lib/hr";
 import { CheckField } from "./configuration";
+import { PunchCount, PunchTimes, syncLabel } from "./machines";
 import {
   PageHeading,
+  PageTabs,
   Panel,
   Person,
   SearchInput,
@@ -53,9 +57,11 @@ import {
 } from "./shared";
 import {
   attendanceFor,
+  attendanceMode,
   attendancePunctuality,
   attendanceTimingFor,
   attendanceWorkMinutes,
+  can,
   dateRange,
   departmentNames,
   formatDuration,
@@ -63,13 +69,18 @@ import {
   holidayOn,
   isEmployed,
   isWorkingDay,
+  lastSync,
+  monthLabel,
   prettyDate,
   punch,
+  setAttendanceMode,
+  syncMachines,
   timeMinutes,
   today,
   validDate,
   validTime,
   workingDates,
+  type AttendanceMode,
   type AttendanceStatus,
   attendanceTemplate,
   importAttendance,
@@ -79,7 +90,7 @@ function AttendanceForm({
   initial,
   close,
 }: {
-  initial?: { employeeId: string; date: string };
+  initial?: { employeeId: string; date: string; status?: AttendanceStatus };
   close: () => void;
 }) {
   const { data, update } = useHR();
@@ -96,7 +107,10 @@ function AttendanceForm({
   );
   const initialTiming = attendanceTimingFor(data, record);
   const [status, setStatus] = useState<AttendanceStatus>(
-    record?.status === "On leave" ? "Present" : (record?.status ?? "Present"),
+    initial?.status ??
+      (record?.status === "On leave"
+        ? "Present"
+        : (record?.status ?? "Present")),
   );
   const [timingId, setTimingId] = useState(initialTiming.id);
   const [checkIn, setCheckIn] = useState(
@@ -136,6 +150,14 @@ function AttendanceForm({
     { status, checkIn, checkOut },
     selectedTiming,
   );
+  const fromMachine = record?.source === "machine";
+  // Notes and extra fields can change without replacing the machine's record.
+  const corrected =
+    fromMachine &&
+    (status !== record.status ||
+      timingId !== record.timingId ||
+      checkIn !== record.checkIn ||
+      checkOut !== record.checkOut);
   const [error, setError] = useState("");
   function handleTimingChange(nextId: string) {
     setTimingId(nextId);
@@ -178,6 +200,10 @@ function AttendanceForm({
       if (checkOut && timeMinutes(checkIn) > timeMinutes(checkOut))
         return setError("Check-out time cannot be before punch-in time.");
     }
+    if (corrected && (!note.trim() || note.trim() === record.note))
+      return setError(
+        "Add a reason in the note. This changes what the punch machine recorded.",
+      );
     if (
       update((d) => {
         if (
@@ -200,6 +226,7 @@ function AttendanceForm({
                 : {}),
               note: note.trim(),
               customValues,
+              ...(fromMachine && !corrected && { source: "machine" as const }),
             },
           ],
         };
@@ -288,7 +315,13 @@ function AttendanceForm({
           )}
         </>
       )}
-      <Field label="Note (optional)">
+      {fromMachine && (
+        <div className="info-strip">
+          <span>Recorded by the punch machine</span>
+          <PunchTimes data={data} employeeId={employeeId} date={date} />
+        </div>
+      )}
+      <Field label={corrected ? "Reason for the change" : "Note (optional)"}>
         <Textarea
           aria-label="Attendance note"
           maxLength={500}
@@ -338,6 +371,7 @@ function BulkAttendance({
   const [checkIn, setCheckIn] = useState(defaultTiming.start);
   const [checkOut, setCheckOut] = useState(defaultTiming.end);
   const [missingOnly, setMissingOnly] = useState(true);
+  const [reason, setReason] = useState("");
   function handleTimingChange(nextId: string) {
     setTimingId(nextId);
     const next = timings.find((t) => t.id === nextId);
@@ -362,6 +396,11 @@ function BulkAttendance({
         )
         .map((date) => ({ employeeId: e.id, date })),
     );
+  const targetKeys = new Set(targets.map((t) => `${t.employeeId}:${t.date}`));
+  const machineCount = data.attendance.filter(
+    (a) =>
+      a.source === "machine" && targetKeys.has(`${a.employeeId}:${a.date}`),
+  ).length;
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!ids.length || !range.length || end > today())
@@ -372,6 +411,8 @@ function BulkAttendance({
       return setError(
         "No eligible entries to update. Approved leave, holidays, and non-working days are skipped.",
       );
+    if (machineCount && !reason.trim())
+      return setError("Add a reason for changing the punch machine's records.");
     const bulkTiming = timings.find((t) => t.id === timingId) ?? defaultTiming;
     if (status !== "Absent") {
       if (!validTime(checkIn))
@@ -407,7 +448,8 @@ function BulkAttendance({
                 ...(status !== "Absent"
                   ? { timingId, checkIn, checkOut: bulkTiming.end }
                   : {}),
-                note: old?.note ?? "",
+                note:
+                  old?.source === "machine" ? reason.trim() : (old?.note ?? ""),
                 // Extra fields are edited per record; bulk marking keeps them.
                 customValues: old?.customValues ?? {},
               };
@@ -478,6 +520,16 @@ function BulkAttendance({
         checked={missingOnly}
         onChange={setMissingOnly}
       />
+      {machineCount > 0 && (
+        <Field label={`Reason for changing ${machineCount} machine records`}>
+          <Textarea
+            aria-label="Bulk reason"
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </Field>
+      )}
       <div className="bulk-employees">
         <CheckField
           label="Select all employees"
@@ -534,13 +586,48 @@ export function AttendancePage() {
   );
   const [quickTimingId, setQuickTimingId] = useState(() => timings[0]?.id ?? "");
   const [edit, setEdit] = useState<
-    { employeeId: string; date: string } | "new" | null
+    | { employeeId: string; date: string; status?: AttendanceStatus }
+    | "new"
+    | null
   >(null);
   const [remove, setRemove] = useState<{
     employeeId: string;
     date: string;
   } | null>(null);
   const [bulk, setBulk] = useState(false);
+  const mode = attendanceMode(data);
+  const manual = mode === "manual" && can("attendance.edit");
+  function changeMode(next: AttendanceMode) {
+    if (update((d) => setAttendanceMode(d, next))) {
+      setSelected([]);
+      toast.success(
+        next === "machine"
+          ? "Attendance now comes from the punch machines."
+          : "Attendance is now marked by hand.",
+      );
+    }
+  }
+  function syncNow() {
+    let summary = "";
+    if (
+      update((d) => {
+        const result = syncMachines(d, date);
+        summary = [
+          `${result.added} added`,
+          `${result.updated} updated`,
+          `${result.kept} kept (marked by hand)`,
+          `${result.noPunch} without a punch`,
+        ].join(" · ");
+        return result.data;
+      })
+    )
+      toast.success("Punch machines synced.", { description: summary });
+  }
+  /** Machine records change only through the form, which asks for a reason. */
+  function askReason(employeeId: string, status?: AttendanceStatus) {
+    setEdit({ employeeId, date, status });
+    toast.info("Add a reason to change a punch machine record.");
+  }
   function quickMarkStatus(
     employeeId: string,
     nextStatus: AttendanceStatus,
@@ -554,6 +641,10 @@ export function AttendancePage() {
     const existing = data.attendance.find(
       (a) => a.employeeId === employeeId && a.date === date,
     );
+    if (existing?.source === "machine") {
+      if (existing.status !== nextStatus) askReason(employeeId, nextStatus);
+      return;
+    }
     const fieldError = customValuesError(
       data,
       "attendance",
@@ -603,9 +694,11 @@ export function AttendancePage() {
     const emp = data.employees.find((e) => e.id === quickEmployeeId);
     if (!emp || !isEmployed(emp, date))
       return toast.error("Choose an active employee for this date.");
-    const values =
-      data.attendance.find((a) => a.employeeId === emp.id && a.date === date)
-        ?.customValues ?? {};
+    const existing = data.attendance.find(
+      (a) => a.employeeId === emp.id && a.date === date,
+    );
+    if (existing?.source === "machine") return askReason(emp.id);
+    const values = existing?.customValues ?? {};
     if (customValuesError(data, "attendance", values)) {
       setEdit({ employeeId: emp.id, date });
       return toast.info("Complete required extra fields for this record.");
@@ -684,17 +777,28 @@ export function AttendancePage() {
           quickShift,
         )
       : null;
-  const quickWorkMins =
-    quickStatus === "Present" || quickStatus === "Remote"
-      ? attendanceWorkMinutes(
-          {
-            status: quickStatus,
-            checkIn: quickRecord?.checkIn ?? quickShift?.start,
-            checkOut: quickRecord?.checkOut ?? quickShift?.end,
-          },
-          quickShift,
-        )
-      : null;
+  // The next step gets the filled button.
+  const checkedIn =
+    ["Present", "Remote"].includes(quickStatus) && !!quickRecord?.checkIn;
+  const needsMarking = date <= today() && isWorkingDay(data, date);
+  const unmarked = needsMarking
+    ? eligible.filter((e) => attendanceFor(data, e.id, date) === "Unmarked")
+        .length
+    : 0;
+  const payrollMissing = syncRequiredTotal - syncRecordedTotal;
+  // Columns that would only hold dashes are left out.
+  const showNotes = filtered.some((e) => {
+    const rec = data.attendance.find(
+      (a) => a.employeeId === e.id && a.date === date,
+    );
+    return (
+      !!rec?.note ||
+      Object.values(rec?.customValues ?? {}).some((v) => v !== "")
+    );
+  });
+  const showActions =
+    manual ||
+    filtered.some((e) => attendanceFor(data, e.id, date) === "On leave");
   function exportData() {
     downloadExcel(`attendance-${date}.xlsx`, [
       [
@@ -767,134 +871,170 @@ export function AttendancePage() {
           <Download size={16} />
           Export day
         </Button>
-        <BulkImport
-          title="Import attendance"
-          description="Upload a daily attendance sheet or a raw punch log from the biometric machine. Several punches for the same employee and day are merged: the earliest is the punch-in and the latest is the check-out."
-          templateName="attendance-template.xlsx"
-          template={attendanceTemplate}
-          modes={[
-            { value: "missing-only", label: "Keep it (fill missing days only)" },
-            { value: "overwrite", label: "Replace it with the file" },
-          ]}
-          run={(d, table, mode) =>
-            importAttendance(d, table, mode as "missing-only" | "overwrite")
-          }
-        />
-        <Button onClick={() => setEdit("new")}>
-          <Plus size={16} />
-          Add record
-        </Button>
+        {manual && (
+          <>
+            <BulkImport
+              title="Import attendance"
+              description="Upload a daily attendance sheet or a raw punch log from the biometric machine. Several punches for the same employee and day are merged: the earliest is the punch-in and the latest is the check-out."
+              templateName="attendance-template.xlsx"
+              template={attendanceTemplate}
+              modes={[
+                { value: "missing-only", label: "Keep it (fill missing days only)" },
+                { value: "overwrite", label: "Replace it with the file" },
+              ]}
+              run={(d, table, mode) =>
+                importAttendance(d, table, mode as "missing-only" | "overwrite")
+              }
+            />
+            <Button onClick={() => setEdit("new")}>
+              <Plus size={16} />
+              Add record
+            </Button>
+          </>
+        )}
       </PageHeading>
-      <div className="quick-punch-card">
-        <div className="quick-punch-info">
-          <div className="quick-punch-title">
-            <strong>
-              {date === today()
-                ? "Mark attendance for today"
-                : `Quick punch · ${prettyDate(date)}`}
-            </strong>
-            {quickStatus !== "Unmarked" ? (
-              <span className="quick-punch-status">
-                <Status value={quickStatus} />
-                {quickPunctuality && (
-                  <span
-                    className={`punctuality-badge ${
-                      quickPunctuality.label === "Late" ? "late" : "on-time"
-                    }`}
-                  >
-                    {quickPunctuality.label === "Late"
-                      ? `Late (${quickPunctuality.lateMinutes}m)`
-                      : "On time"}
-                  </span>
-                )}
-                {quickWorkMins !== null && (
-                  <span className="muted text-sm">
-                    1h break · {formatDuration(quickWorkMins)} work
-                  </span>
-                )}
-              </span>
-            ) : (
-              <span className="muted text-sm">Not marked yet</span>
-            )}
-          </div>
+      <section className="quick-punch-card" aria-label="Attendance source">
+        <div className="attendance-mode">
+          {can("attendance.mode") && (
+            <PageTabs
+              variant="pill"
+              label="Attendance mode"
+              value={mode}
+              onChange={(key) => changeMode(key as AttendanceMode)}
+              tabs={[
+                { key: "machine", label: "Punch machine" },
+                { key: "manual", label: "Manual" },
+              ]}
+            />
+          )}
           <p className="muted text-sm">
-            {date === today()
-              ? "Saves the actual time. Net work leaves out a 1h break."
-              : "Saves the shift times, because this day has passed."}
+            {mode === "machine"
+              ? "Recorded automatically. Switch to Manual to make changes."
+              : "Marked by hand. A machine sync won't change your entries."}
           </p>
         </div>
-        <div className="quick-punch-controls">
-          <FilterSelect
-            label="Quick punch employee"
-            value={quickEmp?.id ?? ""}
-            onChange={(id) => {
-              setQuickEmployeeId(id);
-              const rec = data.attendance.find(
-                (a) => a.employeeId === id && a.date === date,
-              );
-              if (rec?.timingId) setQuickTimingId(rec.timingId);
-            }}
-            options={
-              eligible.length
-                ? eligible.map((e) => ({ value: e.id, label: e.name }))
-                : [{ value: "", label: "No eligible staff" }]
-            }
-          />
-          <FilterSelect
-            label="Quick punch shift"
-            value={quickTimingId}
-            onChange={setQuickTimingId}
-            options={timings.map((t) => ({ value: t.id, label: t.label }))}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            disabled={
-              !quickEmp ||
-              date > today() ||
-              !isWorkingDay(data, date) ||
-              quickStatus === "On leave"
-            }
-            onClick={() => quickPunch("in")}
-          >
-            <LogIn size={16} />
-            Check in
-          </Button>
-          <Button
-            type="button"
-            disabled={
-              !quickEmp ||
-              date > today() ||
-              !isWorkingDay(data, date) ||
-              quickStatus === "On leave"
-            }
-            onClick={() => quickPunch("out")}
-          >
-            <LogOut size={16} />
-            Check out
-          </Button>
-        </div>
-      </div>
+        {mode === "machine" && (
+          <div className="quick-punch-controls">
+            <span className="muted text-sm">
+              Last sync: {syncLabel(lastSync(data))}
+            </span>
+            <Button
+              disabled={date > today() || !isWorkingDay(data, date)}
+              onClick={syncNow}
+            >
+              <RefreshCw size={16} />
+              Sync now
+            </Button>
+          </div>
+        )}
+        {manual && (
+          <div className="quick-punch-row">
+            <div className="quick-punch-info">
+              <div className="quick-punch-title">
+                <strong>
+                  {date === today()
+                    ? "Mark attendance for today"
+                    : `Quick punch · ${prettyDate(date)}`}
+                </strong>
+                {quickStatus !== "Unmarked" ? (
+                  <span className="quick-punch-status">
+                    <Status value={quickStatus} />
+                    {quickPunctuality?.label === "Late" && (
+                      <span className="punctuality-badge late">
+                        Late ({quickPunctuality.lateMinutes}m)
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="muted text-sm">Not marked yet</span>
+                )}
+              </div>
+              <p className="muted text-sm">
+                {date === today()
+                  ? "Saves the current time."
+                  : "This day has passed, so the shift times are saved."}
+              </p>
+            </div>
+            <div className="quick-punch-controls">
+              <FilterSelect
+                label="Quick punch employee"
+                value={quickEmp?.id ?? ""}
+                onChange={(id) => {
+                  setQuickEmployeeId(id);
+                  const rec = data.attendance.find(
+                    (a) => a.employeeId === id && a.date === date,
+                  );
+                  if (rec?.timingId) setQuickTimingId(rec.timingId);
+                }}
+                options={
+                  eligible.length
+                    ? eligible.map((e) => ({ value: e.id, label: e.name }))
+                    : [{ value: "", label: "No eligible staff" }]
+                }
+              />
+              <FilterSelect
+                label="Quick punch shift"
+                value={quickTimingId}
+                onChange={setQuickTimingId}
+                options={timings.map((t) => ({ value: t.id, label: t.label }))}
+              />
+              <Button
+                type="button"
+                variant={checkedIn ? "outline" : "default"}
+                disabled={
+                  !quickEmp ||
+                  date > today() ||
+                  !isWorkingDay(data, date) ||
+                  quickStatus === "On leave"
+                }
+                onClick={() => quickPunch("in")}
+              >
+                <LogIn size={16} />
+                Check in
+              </Button>
+              <Button
+                type="button"
+                variant={checkedIn ? "default" : "outline"}
+                disabled={
+                  !quickEmp ||
+                  date > today() ||
+                  !isWorkingDay(data, date) ||
+                  quickStatus === "On leave"
+                }
+                onClick={() => quickPunch("out")}
+              >
+                <LogOut size={16} />
+                Check out
+              </Button>
+            </div>
+          </div>
+        )}
+      </section>
       <div className="attendance-summary-strip">
         <div className="attendance-summary-counts">
-          <span>
-            <strong>{count("Present")}</strong> Present
-          </span>
-          <span>
-            <strong>{count("Remote")}</strong> Remote
-          </span>
-          <span>
-            <strong>{count("Absent")}</strong> Absent
-          </span>
-          <span>
-            <strong>{count("On leave")}</strong> On leave
-          </span>
+          {(["Present", "Remote", "Absent", "On leave"] as const).map((s) => (
+            <span key={s} className={s.toLowerCase().replace(" ", "-")}>
+              <strong>{count(s)}</strong> {s}
+            </span>
+          ))}
+          {needsMarking && (
+            <span className="unmarked">
+              <strong>{unmarked}</strong> Unmarked
+            </span>
+          )}
         </div>
-        <div className="attendance-sync-status">
-          <CheckCircle2 size={15} />
+        <div
+          className={`attendance-sync-status ${payrollMissing ? "missing" : ""}`}
+        >
+          {payrollMissing ? (
+            <CircleAlert size={15} />
+          ) : (
+            <CheckCircle2 size={15} />
+          )}
           <span>
-            Payroll sync ({syncMonth}): {syncRecordedTotal} / {syncRequiredTotal}{" "}
-            working entries recorded
+            {payrollMissing
+              ? `${payrollMissing} of ${syncRequiredTotal} entries missing for ${monthLabel(syncMonth)} payroll`
+              : `${monthLabel(syncMonth)} attendance is up to date`}
           </span>
           <Link className="text-link" href="/payroll">
             Run payroll <ArrowRight size={14} className="inline" />
@@ -903,7 +1043,7 @@ export function AttendancePage() {
       </div>
       <Panel
         title="Daily attendance"
-        description="Approved leave syncs automatically. Unpaid absences prorate salary in Payroll."
+        description="Approved leave is added automatically. Unpaid absences reduce pay."
         action={
           <DatePicker
             label="Attendance date"
@@ -941,10 +1081,12 @@ export function AttendancePage() {
                 ...data.employees.map((e) => ({ value: e.id, label: e.name })),
               ]}
             />
-            <Button variant="outline" onClick={() => setBulk(true)}>
-              <ListChecks size={16} />
-              Bulk mark attendance
-            </Button>
+            {manual && (
+              <Button variant="outline" onClick={() => setBulk(true)}>
+                <ListChecks size={16} />
+                Bulk mark attendance
+              </Button>
+            )}
           </div>
         </div>
         {(date > today() || !isWorkingDay(data, date)) && (
@@ -959,25 +1101,34 @@ export function AttendancePage() {
         <Table className="attendance-table">
           <TableHeader>
             <TableRow>
-              <TableHead>
-                <Checkbox
-                  aria-label="Select visible employees"
-                  checked={
-                    filtered.length > 0 &&
-                    filtered.every((e) => selected.includes(e.id))
-                  }
-                  onCheckedChange={(checked) =>
-                    setSelected(
-                      checked ? filtered.map((e) => e.id) : [],
-                    )
-                  }
-                />
-              </TableHead>
+              {manual && (
+                <TableHead>
+                  <Checkbox
+                    aria-label="Select visible employees"
+                    checked={
+                      filtered.length > 0 &&
+                      filtered.every((e) => selected.includes(e.id))
+                    }
+                    onCheckedChange={(checked) =>
+                      setSelected(
+                        checked ? filtered.map((e) => e.id) : [],
+                      )
+                    }
+                  />
+                </TableHead>
+              )}
               <TableHead>Employee</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Shift & Hours</TableHead>
-              <TableHead>Note</TableHead>
-              <TableHead className="text-right">Quick Mark & Actions</TableHead>
+              <TableHead>Shift</TableHead>
+              <TableHead>Check in</TableHead>
+              <TableHead>Check out</TableHead>
+              <TableHead>Hours</TableHead>
+              {showNotes && <TableHead>Note</TableHead>}
+              {showActions && (
+                <TableHead className="text-right">
+                  {manual ? "Mark and edit" : "Actions"}
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -986,21 +1137,36 @@ export function AttendancePage() {
               const record = data.attendance.find(
                 (a) => a.employeeId === e.id && a.date === date,
               );
+              const worked = ["Present", "Remote"].includes(status);
+              const timing = attendanceTimingFor(data, record);
+              const checkIn = record?.checkIn || timing.start;
+              const checkOut = record?.checkOut ?? timing.end;
+              const punctuality = attendancePunctuality(
+                { status, checkIn },
+                timing,
+              );
+              const workMins = attendanceWorkMinutes(
+                { status, checkIn, checkOut },
+                timing,
+              );
+              const none = <span className="muted">—</span>;
               return (
                 <TableRow key={e.id}>
-                  <TableCell>
-                    <Checkbox
-                      aria-label={`Select ${e.name}`}
-                      checked={selected.includes(e.id)}
-                      onCheckedChange={(checked) =>
-                        setSelected(
-                          checked
-                            ? [...selected, e.id]
-                            : selected.filter((id) => id !== e.id),
-                        )
-                      }
-                    />
-                  </TableCell>
+                  {manual && (
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Select ${e.name}`}
+                        checked={selected.includes(e.id)}
+                        onCheckedChange={(checked) =>
+                          setSelected(
+                            checked
+                              ? [...selected, e.id]
+                              : selected.filter((id) => id !== e.id),
+                          )
+                        }
+                      />
+                    </TableCell>
+                  )}
                   <TableCell>
                     <Person
                       name={e.name}
@@ -1010,126 +1176,124 @@ export function AttendancePage() {
                   </TableCell>
                   <TableCell>
                     <Status value={status} />
-                  </TableCell>
-                  <TableCell>
-                    {["Present", "Remote"].includes(status) ? (
-                      (() => {
-                        const timing = attendanceTimingFor(data, record);
-                        const inTime = record?.checkIn || timing.start;
-                        const outTime = record?.checkOut ?? timing.end;
-                        const punctuality = attendancePunctuality(
-                          { status, checkIn: inTime },
-                          timing,
-                        );
-                        const workMins = attendanceWorkMinutes(
-                          { status, checkIn: inTime, checkOut: outTime },
-                          timing,
-                        );
-                        return (
-                          <div className="attendance-timing-cell">
-                            <span className="attendance-timing-label">
-                              {timing.label}
-                            </span>
-                            <div className="attendance-timing-meta">
-                              <span>
-                                In {formatTime12h(inTime)} · Out{" "}
-                                {outTime ? formatTime12h(outTime) : "—"}
-                              </span>
-                              {workMins !== null && (
-                                <span>
-                                  · 1h break · {formatDuration(workMins)}{" "}
-                                  work
-                                </span>
-                              )}
-                              {punctuality && (
-                                <span
-                                  className={`punctuality-badge ${
-                                    punctuality.label === "Late"
-                                      ? "late"
-                                      : "on-time"
-                                  }`}
-                                >
-                                  {punctuality.label === "Late"
-                                    ? `Late (${punctuality.lateMinutes}m)`
-                                    : "On time"}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()
-                    ) : (
-                      <span className="muted">—</span>
+                    {record && !["On leave", "Unmarked"].includes(status) && (
+                      <div className="muted source-note">
+                        {record.source === "machine"
+                          ? "Punch machine"
+                          : "Marked by hand"}
+                      </div>
                     )}
                   </TableCell>
-                  <TableCell className="max-w-48 whitespace-normal">
-                    {record?.note || "—"}
-                    <CustomValues
-                      scope="attendance"
-                      values={record?.customValues}
-                    />
+                  <TableCell>
+                    {worked ? timing.label : none}
+                    <PunchCount data={data} employeeId={e.id} date={date} />
                   </TableCell>
                   <TableCell>
-                    <div className="row-actions">
-                      {status === "On leave" ? (
-                        <Link className="text-link" href="/attendance?tab=leave">
-                          Manage leave
-                        </Link>
-                      ) : (
-                        <>
-                          <div
-                            className="inline-status-pills"
-                            role="group"
-                            aria-label={`Quick mark ${e.name}`}
-                          >
-                            {(["Present", "Remote", "Absent"] as const).map(
-                              (choice) => (
-                                <PlainButton
-                                  key={choice}
-                                  title={choice}
-                                  disabled={!canEdit(e.id, date)}
-                                  aria-label={`Mark ${e.name} ${choice}`}
-                                  aria-pressed={status === choice}
-                                  className={`quick-status-pill ${choice.toLowerCase()} ${
-                                    status === choice ? "active" : ""
-                                  }`}
-                                  onClick={() =>
-                                    quickMarkStatus(e.id, choice)
-                                  }
-                                >
-                                  {choice[0]}
-                                </PlainButton>
-                              ),
-                            )}
-                          </div>
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            title="Edit attendance"
-                            disabled={!canEdit(e.id, date)}
-                            aria-label={`Edit attendance for ${e.name}`}
-                            onClick={() =>
-                              setEdit({ employeeId: e.id, date })
-                            }
-                          >
-                            <Pencil size={15} />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            title="Clear attendance"
-                            disabled={!record || date > today()}
-                            aria-label={`Clear attendance for ${e.name}`}
-                            onClick={() =>
-                              setRemove({ employeeId: e.id, date })
-                            }
-                          >
-                            <Trash2 size={15} />
-                          </Button>
-                        </>
-                      )}
-                    </div>
+                    {worked ? (
+                      <span className="attendance-time">
+                        {formatTime12h(checkIn)}
+                        {punctuality?.label === "Late" && (
+                          <span className="punctuality-badge late">
+                            Late ({punctuality.lateMinutes}m)
+                          </span>
+                        )}
+                      </span>
+                    ) : (
+                      none
+                    )}
                   </TableCell>
+                  <TableCell>
+                    {!worked ? (
+                      none
+                    ) : checkOut ? (
+                      formatTime12h(checkOut)
+                    ) : date < today() ? (
+                      <span className="punctuality-badge late">Missing</span>
+                    ) : (
+                      <span className="muted">Not yet</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {workMins !== null ? (
+                      <strong>{formatDuration(workMins)}</strong>
+                    ) : (
+                      none
+                    )}
+                  </TableCell>
+                  {showNotes && (
+                    <TableCell className="max-w-48 whitespace-normal">
+                      {record?.note || none}
+                      <CustomValues
+                        scope="attendance"
+                        values={record?.customValues}
+                      />
+                    </TableCell>
+                  )}
+                  {showActions && (
+                    <TableCell>
+                      <div className="row-actions">
+                        {status === "On leave" ? (
+                          <Link className="text-link" href="/attendance?tab=leave">
+                            Manage leave
+                          </Link>
+                        ) : !manual ? (
+                          <span className="muted">—</span>
+                        ) : (
+                          <>
+                            <div
+                              className="inline-status-pills"
+                              role="group"
+                              aria-label={`Quick mark ${e.name}`}
+                            >
+                              {(["Present", "Remote", "Absent"] as const).map(
+                                (choice) => (
+                                  <PlainButton
+                                    key={choice}
+                                    title={choice}
+                                    disabled={!canEdit(e.id, date)}
+                                    aria-label={`Mark ${e.name} ${choice}`}
+                                    aria-pressed={status === choice}
+                                    className={`quick-status-pill ${choice.toLowerCase()} ${
+                                      status === choice ? "active" : ""
+                                    }`}
+                                    onClick={() =>
+                                      quickMarkStatus(e.id, choice)
+                                    }
+                                  >
+                                    {choice[0]}
+                                  </PlainButton>
+                                ),
+                              )}
+                            </div>
+                            <Button
+                              variant="outline"
+                              size="icon"
+                              title="Edit attendance"
+                              disabled={!canEdit(e.id, date)}
+                              aria-label={`Edit attendance for ${e.name}`}
+                              onClick={() =>
+                                setEdit({ employeeId: e.id, date })
+                              }
+                            >
+                              <Pencil size={15} />
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="icon"
+                              title="Clear attendance"
+                              disabled={!record || date > today()}
+                              aria-label={`Clear attendance for ${e.name}`}
+                              onClick={() =>
+                                setRemove({ employeeId: e.id, date })
+                              }
+                            >
+                              <Trash2 size={15} />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </TableCell>
+                  )}
                 </TableRow>
               );
             })}
@@ -1138,7 +1302,13 @@ export function AttendancePage() {
         {!filtered.length && <Empty title="No employees for this view" />}
         <div className="panel-bottom">
           <span>
-            {selected.length} employees selected
+            {selected.length
+              ? `${selected.length} employees selected`
+              : `${filtered.length} employees`}
+          </span>
+          <span>
+            {manual && "P Present · R Remote · A Absent · "}Hours leave out a 1h
+            break
           </span>
         </div>
       </Panel>
@@ -1175,7 +1345,7 @@ export function AttendancePage() {
         open={!!remove}
         onOpenChange={(v) => !v && setRemove(null)}
         title="Clear attendance?"
-        description="This removes the manual record and note. The date will be unmarked unless approved leave applies."
+        description="This removes the record and note. The date will be unmarked unless approved leave applies, and a machine sync can fill it again."
       >
         <div className="form-actions">
           <Button variant="outline" onClick={() => setRemove(null)}>
