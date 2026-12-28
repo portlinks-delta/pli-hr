@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
-import { attendanceRequestError, approveAttendanceRequest, rejectAttendanceRequest, loanPlan, loanSummary, documentFileError, fileSizeLabel, emptyCompanyProfile, cleanCompanyProfile, companyProfileErrors, assertValidData, migrateData, workingDates, payday, payrollIssues, payrollSourceKey, customValuesError, customSnapshot, fieldValueLabel, deleteCustomField, dropdownOptionUsage, normalizeNames, deleteEmployee, PLI_ATTENDANCE_TIMINGS, attendanceTimingFor, attendancePunctuality, attendanceWorkMinutes, formatDuration, asDate } from '../lib/hr.ts';
+import { attendanceRequestError, approveAttendanceRequest, rejectAttendanceRequest, loanPlan, loanSummary, documentFileError, fileSizeLabel, emptyCompanyProfile, cleanCompanyProfile, companyProfileErrors, assertValidData, migrateData, workingDates, payday, payrollIssues, payrollSourceKey, normalizeNames, deleteEmployee, PLI_ATTENDANCE_TIMINGS, attendanceTimingFor, attendancePunctuality, attendanceWorkMinutes, formatDuration, asDate, employeeError } from '../lib/hr.ts';
 import {
   seedData,
   netPay,
@@ -115,12 +115,13 @@ function oneEmployee() {
   const data = seedData();
   data.employees = [{ ...data.employees[0], joined: '2020-01-01', salary: 26000, allowance: 2600, deduction: 1300, componentValues: { 'pay-allowance': 2600, 'pay-deduction': 1300 } }];
   data.payrolls = []; data.leaves = []; data.events = []; data.attendance = [];
-  data.attendance = workingDates(data, '2026-06').map(date => ({ employeeId: data.employees[0].id, date, status: 'Present', customValues: {} }));
+  data.attendance = workingDates(data, '2026-06').map(date => ({ employeeId: data.employees[0].id, date, status: 'Present' }));
   return data;
 }
-function withFields() {
+/** Data saved while custom fields and dropdown lists existed. */
+function withOldFields() {
   const data = oneEmployee();
-  data.dropdownLists = [{ id: 'sites', name: 'Sites', options: [{ id: 'main', label: 'Main office', active: true }, { id: 'client', label: 'Client office', active: true }] }];
+  data.dropdownLists = [{ id: 'sites', name: 'Sites', options: [{ id: 'main', label: 'Main office', active: true }] }];
   data.customFields = ['employee', 'attendance', 'payroll'].map(scope => ({ id: `field-${scope}`, label: 'Site', scope, type: 'dropdown', listId: 'sites', required: true }));
   data.employees[0].customValues = { 'field-employee': 'main' };
   data.attendance[0].customValues = { 'field-attendance': 'main' };
@@ -172,27 +173,19 @@ test('payday moves to the previous working day', () => {
   data.events.push({ id: 'holiday', title: 'Holiday', date: '2026-05-30', category: 'Holiday', description: '' });
   assert.equal(payday(data, '2026-05'), '2026-05-29');
 });
-test('required fields apply to their own area and inactive selections remain readable', () => {
-  const data = withFields();
-  assert.equal(customValuesError(data, 'employee', data.employees[0].customValues), '');
-  assert.match(customValuesError(data, 'attendance', {}), /Site is required/);
-  const run = makePayroll(data, '2026-06'); assert.ok(payrollIssues(data, run).some(e => e.includes('Site is required')));
-  data.dropdownLists[0].options[0].active = false;
-  assert.equal(customValuesError(data, 'employee', { 'field-employee': 'main' }, { 'field-employee': 'main' }), '');
-  assert.match(customValuesError(data, 'employee', { 'field-employee': 'main' }, {}), /active/);
+test('data saved with the removed custom fields loads, keeps drafts current, and blocks nothing', () => {
+  const data = withOldFields();
+  const run = makePayroll(data, '2026-06'); data.payrolls = [run];
+  const final = { ...structuredClone(run), id: 'pay-2026-05', month: '2026-05', status: 'Finalized' }; final.rows[0].customSnapshot = [{ label: 'Site', value: 'Main office' }]; data.payrolls.push(final);
+  const loaded = migrateData(structuredClone(data));
+  assert.deepEqual(payrollIssues(loaded, loaded.payrolls[0]), []);
+  assert.equal(employeeError(loaded, loaded.employees[0]), '');
+  assert.deepEqual(loaded.payrolls[1].rows, final.rows);
+  assert.ok(!('customFields' in seedData()) && !('dropdownLists' in seedData()));
 });
-test('dropdown renames preserve IDs and finalized field snapshots', () => {
-  const data = withFields(); const run = makePayroll(data, '2026-06'); run.rows[0].customValues = { 'field-payroll': 'main' }; run.rows[0].customSnapshot = customSnapshot(data, 'payroll', run.rows[0].customValues); run.status = 'Finalized'; data.payrolls = [run];
-  assert.equal(dropdownOptionUsage(data, 'sites', 'main'), 2);
-  data.dropdownLists[0].options[0].label = 'Head office';
-  assert.equal(fieldValueLabel(data, data.customFields[0], 'main'), 'Head office');
-  assert.equal(run.rows[0].customSnapshot[0].value, 'Main office');
-  const cleaned = deleteCustomField(data, 'field-payroll');
-  assert.equal(cleaned.payrolls[0].rows[0].customSnapshot[0].value, 'Main office'); assert.doesNotThrow(() => assertValidData(cleaned));
-});
-test('recalculation preserves payroll custom values and resets manual monetary adjustments', () => {
-  const data = withFields(); const run = makePayroll(data, '2026-06'); run.rows[0].customValues = { 'field-payroll': 'client' }; run.rows[0].bonus = 900; data.payrolls = [run];
-  const calculated = makePayroll(data, '2026-06'); assert.equal(calculated.rows[0].customValues['field-payroll'], 'client'); assert.equal(calculated.rows[0].bonus, 0);
+test('recalculation resets manual monetary adjustments', () => {
+  const data = oneEmployee(); const run = makePayroll(data, '2026-06'); run.rows[0].bonus = 900; data.payrolls = [run];
+  assert.equal(makePayroll(data, '2026-06').rows[0].bonus, 0);
 });
 test('employee deletion clears related editable data and preserves final payslips', () => {
   const data = oneEmployee(); const final = makePayroll(data, '2026-06'); final.status = 'Finalized'; const draft = makePayroll(data, '2026-07'); data.payrolls = [final, draft];
@@ -200,21 +193,19 @@ test('employee deletion clears related editable data and preserves final payslip
 });
 test('version 1 migration preserves employee edits and all final payroll amounts', () => {
   const data = structuredClone(seedData()); const totals = data.payrolls.map(payrollTotal); data.version = 1;
-  delete data.config; delete data.lists; delete data.customFields; delete data.dropdownLists;
+  delete data.config; delete data.lists;
   data.employees[0].name = 'Existing Employee'; data.employees[0].salary = 75000;
   const migrated = migrateData(data); assert.equal(migrated.version, 3); assert.equal(migrated.employees[0].name, 'Existing Employee'); assert.equal(migrated.employees[0].salary, 75000); assert.deepEqual(migrated.payrolls.map(payrollTotal), totals);
 });
-test('version 2 migration converts saved dropdown labels to stable option IDs', () => {
-  const data = structuredClone(seedData()); data.version = 2; delete data.dropdownLists;
+test('version 2 data loads, with its saved employee fields ignored', () => {
+  const data = structuredClone(seedData()); data.version = 2;
   data.customFields = [{ id: 'grade', label: 'Grade', type: 'dropdown', required: true, options: ['Junior', 'Senior'] }];
   data.employees[0].customValues = { grade: 'Senior' };
-  const migrated = migrateData(data); assert.equal(migrated.customFields[0].scope, 'employee'); assert.equal(fieldValueLabel(migrated, migrated.customFields[0], migrated.employees[0].customValues.grade), 'Senior'); assert.notEqual(migrated.employees[0].customValues.grade, 'Senior');
+  const migrated = migrateData(data); assert.equal(migrated.version, 3); assert.equal(employeeError(migrated, migrated.employees[0]), '');
 });
 test('backup validation rejects dangling references, duplicate IDs, and inconsistent totals', () => {
-  const data = withFields(); assert.doesNotThrow(() => assertValidData(data));
-  const missing = structuredClone(data); missing.customFields[0].listId = 'missing'; assert.throws(() => migrateData(missing), /dropdown reference/);
+  const data = oneEmployee(); assert.doesNotThrow(() => assertValidData(data));
   const duplicate = structuredClone(data); duplicate.employees.push(structuredClone(duplicate.employees[0])); assert.throws(() => migrateData(duplicate), /Duplicate employee/);
-  const wrongScope = structuredClone(data); wrongScope.employees[0].customValues['field-attendance'] = 'main'; assert.throws(() => migrateData(wrongScope), /custom field/);
   const totals = oneEmployee(); totals.payrolls = [makePayroll(totals, '2026-06')]; totals.payrolls[0].rows[0].allowance++; assert.throws(() => migrateData(totals), /item totals/);
 });
 test('PLI attendance timings support all 3 shifts, 1h break / 8h net hours, and Saturday backfill migration', () => {
@@ -514,7 +505,7 @@ const correctionSetup = () => {
   data.leaves = [];
   data.events = [];
   const date = "2026-05-13";
-  data.attendance = [{ employeeId, date, status: "Absent", note: "Machine offline", customValues: { x1: "keep" } }];
+  data.attendance = [{ employeeId, date, status: "Absent", note: "Machine offline" }];
   const request = { id: "r1", employeeId, date, kind: "change", status: "Present", timingId: data.config.attendance.timings[0].id, checkIn: "09:40", checkOut: "18:20", remarks: "", state: "Pending", createdOn: "2026-05-14" };
   return { data, employeeId, date, request };
 };
@@ -542,7 +533,7 @@ test("attendance and payroll change only when a correction is approved", () => {
   assert.equal(payrollSourceKey(data, "2026-05"), before);
   const approved = approveAttendanceRequest(data, "r1");
   assert.notEqual(payrollSourceKey(approved, "2026-05"), before);
-  assert.deepEqual(approved.attendance, [{ employeeId, date, status: "Present", timingId: request.timingId, checkIn: "09:40", checkOut: "18:20", note: "Machine offline", customValues: { x1: "keep" } }]);
+  assert.deepEqual(approved.attendance, [{ employeeId, date, status: "Present", timingId: request.timingId, checkIn: "09:40", checkOut: "18:20", note: "Machine offline" }]);
   assert.equal(approved.attendanceRequests[0].state, "Approved");
   assert.throws(() => approveAttendanceRequest(approved, "r1"), /no longer pending/);
   assert.throws(() => rejectAttendanceRequest(approved, "r1"), /no longer pending/);

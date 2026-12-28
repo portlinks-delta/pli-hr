@@ -98,7 +98,6 @@ export function approveAttendanceRequest(data: HRData, id: string): HRData {
                 checkOut: request.checkOut,
               }),
               note: request.remarks || old?.note || "",
-              customValues: old?.customValues ?? {},
             },
           ],
     attendanceRequests: data.attendanceRequests!.map((r) =>

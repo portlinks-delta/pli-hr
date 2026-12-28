@@ -3,7 +3,6 @@ import {
   attendanceFor,
   EMPLOYMENT_TYPES,
   employeeError,
-  fieldsFor,
   isEmployed,
   isWorkingDay,
   listName,
@@ -16,8 +15,6 @@ import {
   type AttendanceStatus,
   type AttendanceTiming,
   type Employee,
-  type FieldScope,
-  type FieldValues,
   type HRData,
   type SetupKind,
 } from "./domain.ts";
@@ -154,40 +151,6 @@ function parseAmount(value: string): number | null {
   return value.trim() && Number.isFinite(n) && n >= 0 && n <= 1e10 ? n : null;
 }
 
-/** Reads extra (custom) field columns by their label. */
-function customFromRow(
-  data: HRData,
-  scope: FieldScope,
-  cols: ReturnType<typeof columns>,
-  row: string[],
-  base: FieldValues,
-): FieldValues | string {
-  const values = { ...base };
-  for (const field of fieldsFor(data, scope)) {
-    if (!cols.has([field.label])) continue;
-    const raw = cols.get(row, [field.label]);
-    if (!raw) continue;
-    if (field.type === "number") {
-      const n = Number(raw.replace(/,/g, ""));
-      if (!Number.isFinite(n)) return `${field.label} must be a number.`;
-      values[field.id] = n;
-    } else if (field.type === "date") {
-      const d = parseImportDate(raw);
-      if (!d) return `${field.label} must be a valid date.`;
-      values[field.id] = d;
-    } else if (field.type === "checkbox")
-      values[field.id] = /^(yes|y|true|1)$/i.test(raw);
-    else if (field.type === "dropdown") {
-      const option = data.dropdownLists
-        .find((l) => l.id === field.listId)
-        ?.options.find((o) => o.label.toLowerCase() === raw.toLowerCase());
-      if (!option) return `${field.label}: "${raw}" is not an option.`;
-      values[field.id] = option.id;
-    } else values[field.id] = raw;
-  }
-  return values;
-}
-
 const missingColumns = (
   cols: ReturnType<typeof columns>,
   required: [string, string[]][],
@@ -236,7 +199,6 @@ export function employeeTemplate(data: HRData): (string | number)[][] {
       "Status",
       "Employment type",
       ...items.map((i) => `${i.name}${i.method === "percent" ? " %" : ""}`),
-      ...fieldsFor(data, "employee").map((f) => f.label),
     ],
     [
       "EMP-900",
@@ -252,7 +214,6 @@ export function employeeTemplate(data: HRData): (string | number)[][] {
       "Active",
       "Full-time",
       ...items.map((i) => (i.fromCtc ? "" : i.value)),
-      ...fieldsFor(data, "employee").map(() => ""),
     ],
   ];
 }
@@ -356,8 +317,6 @@ export function importEmployees(
       if (n === null) return fail(`${item.name} "${raw}" is not a valid amount.`);
       componentValues[item.id] = n;
     }
-    const custom = customFromRow(next, "employee", cols, row, existing?.customValues ?? {});
-    if (typeof custom === "string") return fail(custom);
 
     const listsBefore = next.lists;
     const departmentId = listId("departments", cols.get(row, EMP.department), existing?.departmentId);
@@ -384,7 +343,6 @@ export function importEmployees(
       salary,
       status,
       componentValues,
-      customValues: custom,
       ...(employmentType && { employmentType }),
     };
     const message = employeeError(next, employee);
@@ -425,8 +383,8 @@ const ATT = {
 export function attendanceTemplate(data: HRData): string[][] {
   const sample = data.employees.find((e) => e.status === "Active");
   return [
-    ["Employee number", "Date", "Punch-in", "Check-out", "Status", "Note", ...fieldsFor(data, "attendance").map((f) => f.label)],
-    [sample?.code ?? "EMP-001", today(), "09:02", "18:10", "Present", "", ...fieldsFor(data, "attendance").map(() => "")],
+    ["Employee number", "Date", "Punch-in", "Check-out", "Status", "Note"],
+    [sample?.code ?? "EMP-001", today(), "09:02", "18:10", "Present", ""],
   ];
 }
 
@@ -459,7 +417,6 @@ export function importAttendance(
     status?: AttendanceStatus;
     shift?: AttendanceTiming;
     note: string;
-    custom: FieldValues;
   };
   const days = new Map<string, Day>();
 
@@ -520,7 +477,6 @@ export function importAttendance(
       date,
       times: [],
       note: "",
-      custom: old?.customValues ?? {},
     };
     day.times.push(...[checkIn, checkOut, punch, stampTime].filter((t): t is string => !!t));
     if (checkIn) day.checkIn = day.checkIn && day.checkIn < checkIn ? day.checkIn : checkIn;
@@ -528,9 +484,6 @@ export function importAttendance(
     day.status = status ?? day.status;
     day.shift = shift ?? day.shift;
     day.note = cols.get(row, ATT.note) || day.note;
-    const custom = customFromRow(data, "attendance", cols, row, day.custom);
-    if (typeof custom === "string") return fail(custom);
-    day.custom = custom;
     days.set(k, day);
   });
 
@@ -576,7 +529,6 @@ export function importAttendance(
       status,
       ...(status !== "Absent" ? { timingId: shift.id, checkIn, checkOut } : {}),
       note: day.note,
-      customValues: day.custom,
     });
     results.push({
       line,
@@ -612,14 +564,13 @@ export function payrollTemplate(data: HRData, month: string): (string | number)[
   const itemNames = [...new Set(run?.rows.flatMap((r) => r.items?.map((i) => i.name) ?? []) ?? [])];
   const overtime = data.config.payroll.overtimeEnabled;
   return [
-    ["Employee number", "Name", "Bonus", ...(overtime ? ["Overtime hours"] : []), ...itemNames, ...fieldsFor(data, "payroll").map((f) => f.label)],
+    ["Employee number", "Name", "Bonus", ...(overtime ? ["Overtime hours"] : []), ...itemNames],
     ...(run?.rows ?? []).map((r) => [
       r.employeeCode ?? data.employees.find((e) => e.id === r.employeeId)?.code ?? r.employeeId,
       r.name,
       r.bonus,
       ...(overtime ? [r.overtimeHours ?? 0] : []),
       ...itemNames.map((n) => r.items?.find((i) => i.name === n)?.amount ?? ""),
-      ...fieldsFor(data, "payroll").map(() => ""),
     ]),
   ];
 }
@@ -678,9 +629,6 @@ export function importPayrollAdjustments(
     } catch (error) {
       return fail((error as Error).message);
     }
-    const custom = customFromRow(data, "payroll", cols, cells, row.customValues ?? {});
-    if (typeof custom === "string") return fail(custom);
-    row.customValues = custom;
     row.allowance = row.items?.filter((i) => i.kind === "earning").reduce((s, i) => s + i.amount, 0) ?? row.allowance;
     row.deduction = row.items?.filter((i) => i.kind === "deduction").reduce((s, i) => s + i.amount, 0) ?? row.deduction;
     row.overtimePay = Math.round((row.overtimeHours ?? 0) * (row.overtimeRate ?? 0));

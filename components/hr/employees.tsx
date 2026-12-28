@@ -55,8 +55,6 @@ import {
   type EmployeeDraft,
 } from "@/lib/hr";
 
-import { CustomValues } from "./custom-inputs";
-import { customHeaders, customColumns } from "@/lib/hr";
 import { EmployeeForm } from "./employee-form";
 import { BulkImport } from "./bulk-import";
 import { employeeTemplate, importEmployees } from "@/lib/hr";
@@ -145,7 +143,6 @@ function PeopleContent() {
                 "Basic INR",
                 "Allowance INR",
                 "Deduction INR",
-                ...customHeaders(data, "employee"),
               ],
               ...filtered.map((e) => [
                 e.code ?? e.id,
@@ -161,7 +158,6 @@ function PeopleContent() {
                 e.salary,
                 e.allowance,
                 e.deduction,
-                ...customColumns(data, "employee", e.customValues),
               ]),
             ])
           }
@@ -467,7 +463,6 @@ function PeopleContent() {
               <p>{profile.employmentType ?? "Full-time"}</p>
               {profile.ctc !== undefined && <p>Annual CTC {money(profile.ctc)}</p>}
             </div>
-            <CustomValues scope="employee" values={profile.customValues} />
             <div className="salary-breakdown">
               <div>
                 <span>Monthly basic</span>
@@ -564,7 +559,7 @@ function PeopleContent() {
         open={!!remove}
         onOpenChange={(v) => !v && setRemove(null)}
         title="Delete employee?"
-        description="This permanently removes the employee, attendance, leave requests, documents, loans, open approval requests, and draft payroll rows. Finalized payslips keep their saved details."
+        description="This permanently removes the employee, attendance, leave requests, documents, loans, advances, reimbursements, one-time payments, open approval requests, and draft payroll rows. Finalized payslips keep their saved details."
       >
         <p className="font-medium">{remove?.name}</p>
         <p className="muted text-sm">
@@ -576,6 +571,8 @@ function PeopleContent() {
           documents ·{" "}
           {(data.loans ?? []).filter((l) => l.employeeId === remove?.id).length}{" "}
           loans ·{" "}
+          {(data.extraPay ?? []).filter((p) => p.employeeId === remove?.id).length}{" "}
+          advances, claims and one-time payments ·{" "}
           {
             data.payrolls.filter(
               (p) =>

@@ -21,6 +21,8 @@ Use the moon/sun button in the top bar to switch themes. Your preference is save
 
 - Create a payroll draft for a month, edit allowances, bonuses, and deductions, then finalize it to generate payslips.
 - Finalized payslips keep the salary amounts recorded in that run. Open a payslip and choose Print / Save PDF.
+- Pay Employees also has Loans, Advance Salary, Reimbursements and One-time Payment. Approved entries are added to payroll from the chosen month and count as paid or recovered when it is finalized; reopening it undoes that. If the month is already finalized, they go into the next payroll.
+- Employees claim a reimbursement with a bill under My Pay. Bills are stored in this browser and are not part of JSON backups.
 - Deduction amounts are illustrative. This demo does not calculate statutory taxes or make payments.
 - Each employee has 24 calendar days of leave per year, shared across all leave types. Pending requests reserve days; approved requests also appear in attendance and the calendar.
 - Company events can be added, edited, and deleted. Employee and payroll records can be exported as Excel files. Imports accept Excel (.xlsx, .xls) and CSV.

@@ -16,12 +16,11 @@ import {
   validTime,
   type HRData,
   type SetupKind,
-  type CustomField,
-  customValuesError,
   EMPLOYMENT_TYPES,
 } from "./domain.ts";
 import { companyProfileErrors, isCompanyProfile, kycError } from "./company.ts";
 import { isEmployeeDocument } from "./documents.ts";
+import { extraPayError } from "./extra-pay.ts";
 import { loanError } from "./loans.ts";
 import { isAttendanceRequest } from "./requests.ts";
 import { isMachinePunch, isPunchMachine } from "./machines.ts";
@@ -91,7 +90,6 @@ export function migrateData(input: unknown): HRData {
     data.config.payroll.items[1].value = amount(data.settings.deduction)
       ? data.settings.deduction
       : 2500;
-    data.customFields = [];
     data.lists = {
       departments: setupItems("departments", [
         ...departments,
@@ -118,7 +116,6 @@ export function migrateData(input: unknown): HRData {
       e.departmentId = setupId("departments", e.department);
       e.roleId = setupId("roles", e.role);
       e.locationId = setupId("locations", e.location);
-      e.customValues = {};
       e.componentValues = {
         "pay-allowance": e.allowance,
         "pay-deduction": e.deduction,
@@ -162,53 +159,7 @@ export function migrateData(input: unknown): HRData {
       run.payDate ??= run.finalizedAt;
     }
   }
-  if (input.version !== 3) {
-    requireCondition(
-      Array.isArray(data.customFields),
-      "Custom fields are missing.",
-    );
-    data.dropdownLists = [];
-    data.customFields.forEach((field, index) => {
-      requireCondition(record(field), "Invalid custom field.");
-      field.scope = "employee";
-      const legacyField = field as CustomField & { options?: unknown };
-      if (field.type === "dropdown") {
-        requireCondition(
-          Array.isArray(legacyField.options) &&
-            legacyField.options.every((o) => text(o) && o.trim()),
-          "Invalid saved dropdown choices.",
-        );
-        const options = (legacyField.options as string[]).map((label, i) => ({
-          id: "option-" + i,
-          label,
-          active: true,
-        }));
-        const listId = "legacy-list-" + index;
-        data.dropdownLists.push({
-          id: listId,
-          name: field.label + " choices",
-          options,
-        });
-        field.listId = listId;
-        for (const employee of data.employees) {
-          const value = employee.customValues?.[field.id];
-          if (value !== undefined && value !== "") {
-            const option = options.find((o) => o.label === value);
-            requireCondition(
-              option,
-              "An employee has an unknown saved dropdown choice.",
-            );
-            employee.customValues![field.id] = option.id;
-          }
-        }
-      }
-      delete legacyField.options;
-    });
-    for (const a of data.attendance) a.customValues ??= {};
-    for (const p of data.payrolls)
-      for (const row of p.rows) row.customValues ??= {};
-    data.version = 3;
-  }
+  data.version = 3;
   if (data.settings.company === "Bloom Technologies")
     data.settings.company = "PLI";
   if (data.settings.email === "people@bloom.team")
@@ -345,6 +296,34 @@ export function assertValidData(data: HRData) {
       "Invalid loan records.",
     );
   }
+  if (data.extraPay !== undefined) {
+    const owners = new Set(data.employees.map((e) => e.id));
+    requireCondition(
+      Array.isArray(data.extraPay) &&
+        data.extraPay.every(
+          (p) =>
+            record(p) &&
+            safeId(p.id) &&
+            owners.has(p.employeeId) &&
+            text(p.kind) &&
+            text(p.type) &&
+            text(p.month) &&
+            typeof p.note === "string" &&
+            (p.bill === undefined ||
+              (record(p.bill) &&
+                text(p.bill.date) &&
+                text(p.bill.fileName) &&
+                typeof p.bill.size === "number")) &&
+            !extraPayError(p) &&
+            ["Pending", "Approved", "Rejected"].includes(p.status) &&
+            (p.rejectReason === undefined ||
+              typeof p.rejectReason === "string") &&
+            validDate(p.createdOn),
+        ) &&
+        new Set(data.extraPay.map((p) => p.id)).size === data.extraPay.length,
+      "Invalid reimbursement, advance or one-time payment records.",
+    );
+  }
   if (data.machines !== undefined) {
     requireCondition(
       Array.isArray(data.machines) && data.machines.every(isPunchMachine),
@@ -436,8 +415,8 @@ export function assertValidData(data: HRData) {
     "Invalid salary defaults.",
   );
   requireCondition(
-    record(data.lists) && Array.isArray(data.customFields),
-    "Setup lists or employee fields are missing.",
+    record(data.lists),
+    "Setup lists are missing.",
   );
   for (const kind of ["departments", "roles", "locations"] as SetupKind[]) {
     const items = data.lists[kind];
@@ -556,70 +535,6 @@ export function assertValidData(data: HRData) {
     pay.items.map((c) => c.name.toLowerCase().trim()),
     "Duplicate salary item names.",
   );
-  requireCondition(
-    Array.isArray(data.dropdownLists),
-    "Dropdown lists are missing.",
-  );
-  for (const list of data.dropdownLists) {
-    requireCondition(
-      record(list) &&
-        safeId(list.id) &&
-        text(list.name) &&
-        list.name.trim() &&
-        Array.isArray(list.options),
-      "Invalid dropdown list.",
-    );
-    requireCondition(
-      list.options.every(
-        (o) =>
-          record(o) &&
-          safeId(o.id) &&
-          text(o.label) &&
-          o.label.trim() &&
-          typeof o.active === "boolean",
-      ),
-      "Invalid dropdown option.",
-    );
-    unique(
-      list.options.map((o) => o.id),
-      "Duplicate dropdown option IDs.",
-    );
-    unique(
-      list.options.map((o) => o.label.trim().toLowerCase()),
-      "Duplicate dropdown option labels.",
-    );
-  }
-  unique(
-    data.dropdownLists.map((l) => l.id),
-    "Duplicate dropdown list IDs.",
-  );
-  unique(
-    data.dropdownLists.map((l) => l.name.trim().toLowerCase()),
-    "Duplicate dropdown list names.",
-  );
-  requireCondition(
-    data.customFields.every(
-      (f) =>
-        record(f) &&
-        safeId(f.id) &&
-        text(f.label) &&
-        f.label.trim() &&
-        ["text", "number", "date", "dropdown", "checkbox"].includes(f.type) &&
-        ["employee", "attendance", "payroll"].includes(f.scope) &&
-        typeof f.required === "boolean" &&
-        (f.type !== "dropdown" ||
-          data.dropdownLists.some((l) => l.id === f.listId)),
-    ),
-    "Invalid custom field or dropdown reference.",
-  );
-  unique(
-    data.customFields.map((f) => f.id),
-    "Duplicate custom field IDs.",
-  );
-  unique(
-    data.customFields.map((f) => f.scope + ":" + f.label.trim().toLowerCase()),
-    "Duplicate field names in the same area.",
-  );
   const ids = new Set(data.employees.map((e) => e.id));
   requireCondition(
     data.employees.every(
@@ -673,20 +588,6 @@ export function assertValidData(data: HRData) {
         ),
       `Invalid salary items for ${e.name}.`,
     );
-    requireCondition(
-      record(e.customValues),
-      `Invalid extra fields for ${e.name}.`,
-    );
-    requireCondition(
-      !customValuesError(
-        data,
-        "employee",
-        e.customValues!,
-        e.customValues!,
-        false,
-      ),
-      "Invalid custom field value on " + e.name,
-    );
   }
   requireCondition(
     data.attendance.every(
@@ -704,22 +605,6 @@ export function assertValidData(data: HRData) {
     ),
     "Invalid attendance record or employee reference.",
   );
-  for (const a of data.attendance) {
-    requireCondition(
-      a.customValues === undefined || record(a.customValues),
-      "Invalid attendance extra fields.",
-    );
-    requireCondition(
-      !customValuesError(
-        data,
-        "attendance",
-        a.customValues ?? {},
-        a.customValues ?? {},
-        false,
-      ),
-      "Invalid attendance extra field value.",
-    );
-  }
   unique(
     data.attendance.map((a) => `${a.employeeId}:${a.date}`),
     "Duplicate attendance entries for the same employee and day.",
@@ -790,40 +675,6 @@ export function assertValidData(data: HRData) {
       "An employee is duplicated in a payroll run.",
     );
     for (const row of p.rows) {
-      requireCondition(
-        row.customValues === undefined || record(row.customValues),
-        "Invalid payroll extra fields.",
-      );
-      if (p.status === "Draft")
-        requireCondition(
-          !customValuesError(
-            data,
-            "payroll",
-            row.customValues ?? {},
-            row.customValues ?? {},
-            false,
-          ),
-          "Invalid payroll extra field value.",
-        );
-      else
-        requireCondition(
-          Object.entries(row.customValues ?? {}).every(
-            ([id, value]) =>
-              safeId(id) &&
-              (typeof value === "string" ||
-                typeof value === "boolean" ||
-                (typeof value === "number" && Number.isFinite(value))),
-          ),
-          "Invalid historical payroll extra fields.",
-        );
-      requireCondition(
-        row.customSnapshot === undefined ||
-          (Array.isArray(row.customSnapshot) &&
-            row.customSnapshot.every(
-              (f) => record(f) && text(f.label) && text(f.value),
-            )),
-        "Invalid payslip field snapshot.",
-      );
       for (const key of [
         "monthlySalary",
         "scheduledDays",

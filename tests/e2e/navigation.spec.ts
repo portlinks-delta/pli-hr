@@ -6,7 +6,7 @@ test("grouped sidebar, breadcrumb, and old addresses work", async ({ page }) => 
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav.getByText("My space", { exact: true })).toBeVisible();
   await expect(nav.getByText("Admin", { exact: true })).toBeVisible();
-  for (const name of ["Dashboard", "My Pay", "My Attendance", "My Documents", "People", "Documents", "Run Payroll", "Loans", "Payslips", "Reports", "Company"])
+  for (const name of ["Dashboard", "My Pay", "My Attendance", "My Documents", "People", "Documents", "Run Payroll", "Loans", "Advance Salary", "Reimbursements", "One-time Payment", "Payslips", "Reports", "Company"])
     await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
   // Attendance carries the count of pending requests in its name, e.g. "Attendance 2".
   await expect(nav.getByRole("link", { name: /^Attendance( \d+)?$/ })).toBeVisible();

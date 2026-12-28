@@ -14,22 +14,6 @@ function singleEmployee() {
 }
 async function useData(page: Page, data: HRData) { await page.addInitScript(value => { if (!localStorage.getItem('pli-hr-demo-v3')) localStorage.setItem('pli-hr-demo-v3', JSON.stringify(value)); }, data); }
 async function saved(page: Page): Promise<HRData> { return page.evaluate(() => JSON.parse(localStorage.getItem('pli-hr-demo-v3')!)); }
-async function createField(page: Page, name: string, area: 'employee' | 'attendance' | 'payroll', list?: string, required = false) {
-  await page.goto(`/configuration?section=fields&area=${area}`);
-  await page.getByRole('button', { name: 'Add field', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Field name', exact: true }).fill(name);
-  if (list) { await choose(page.getByRole('combobox', { name: 'Field type', exact: true }), 'dropdown'); await choose(page.getByRole('combobox', { name: 'Field dropdown list', exact: true }), list); }
-  if (required) await page.getByRole('checkbox', { name: 'Required when saving a record', exact: true }).check();
-  await page.getByRole('button', { name: 'Save field', exact: true }).click();
-  await expect(page.getByRole('dialog')).not.toBeVisible();
-}
-async function createList(page: Page, name: string, options: string[]) {
-  await page.goto('/configuration?section=dropdowns');
-  await page.getByRole('button', { name: 'Add dropdown list', exact: true }).click();
-  await page.getByRole('textbox', { name: 'List name', exact: true }).fill(name);
-  await page.getByRole('button', { name: 'Save list', exact: true }).click();
-  for (const label of options) { await page.getByRole('button', { name: 'Add option', exact: true }).click(); await page.getByRole('textbox', { name: 'Option label', exact: true }).fill(label); await page.getByRole('button', { name: 'Save option', exact: true }).click(); await expect(page.getByRole('dialog')).not.toBeVisible(); }
-}
 async function draft(page: Page) {
   await page.goto('/payroll'); await page.getByRole('button', { name: 'Reopen payroll', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Reopen payroll', exact: true }).click();
@@ -46,68 +30,40 @@ test('settings holds configuration and old links remain compatible', async ({ pa
   await expect(page.locator('#payroll-submenu')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pay Employees', exact: true }).click();
   await expect(page.locator('#payroll-submenu')).toBeVisible();
-  const sections: [string, string[]][] = [['Organization', ['Departments', 'Job titles', 'Locations']], ['Fields', ['Custom fields', 'Dropdown lists']], ['Attendance', []], ['Payroll', []], ['Data', []]];
+  const sections: [string, string[]][] = [['Organization', ['Departments', 'Job titles', 'Locations']], ['Attendance', []], ['Payroll', []], ['Data', []]];
   for (const [section, subs] of sections) {
     await page.getByRole('tab', { name: section, exact: true }).click(); await expect(page.getByRole('tab', { name: section, exact: true })).toHaveAttribute('aria-selected', 'true');
     for (const sub of subs) { await page.getByRole('tab', { name: sub, exact: true }).click(); await expect(page.getByRole('tab', { name: sub, exact: true })).toHaveAttribute('aria-selected', 'true'); }
   }
-  await page.goto('/settings'); await expect(page.getByRole('tablist', { name: 'Settings sections', exact: true }).getByRole('tab')).toHaveCount(6);
+  await page.goto('/settings'); await expect(page.getByRole('tablist', { name: 'Settings sections', exact: true }).getByRole('tab')).toHaveCount(5);
   await page.goto('/settings?tab=attendance'); await expect(page.getByRole('tab', { name: 'Attendance', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-  await page.goto('/configuration?section=fields&area=payroll'); await expect(page).toHaveURL(/\/settings\?tab=fields&sub=custom&area=payroll$/);
+  // The Fields tab was removed, so its old links open the first tab.
+  for (const old of ['/configuration?section=dropdowns', '/settings?tab=fields&sub=custom']) { await page.goto(old); await expect(page.getByRole('tab', { name: 'Organization', exact: true })).toHaveAttribute('aria-selected', 'true'); }
   await page.goto('/configuration?section=job-titles'); await expect(page).toHaveURL(/\/settings\?tab=organization&sub=job-titles$/);
   await page.goto('/settings?tab=company'); await expect(page).toHaveURL(/\/company$/); await expect(page.getByRole('heading', { name: 'Company', exact: true })).toBeVisible();
   await page.goto('/settings?tab=organization&sub=departments');
   await page.screenshot({ path: 'artifacts/pli-configuration.png', fullPage: true, animations: 'disabled' });
 });
 
-test('shared dropdowns and custom fields work across employees, attendance, payroll, and payslips', async ({ page }) => {
-  test.setTimeout(120000); const data = singleEmployee(); await useData(page, data); const day = workingDates(data, lastMonth()).at(-1)!;
+test('a new department, a bulk-marked note, and a recalculated bonus are saved correctly', async ({ page }) => {
+  const data = singleEmployee(); await useData(page, data); const day = workingDates(data, lastMonth()).at(-1)!;
   await page.goto('/configuration'); await page.getByRole('button', { name: 'Add department', exact: true }).click(); await page.getByRole('textbox', { name: 'Department name', exact: true }).fill('Operations'); await page.getByRole('button', { name: 'Save department', exact: true }).click();
-  await createList(page, 'Work sites', ['Main office', 'Client site']);
-  await page.getByRole('button',{name:'Move Client site up',exact:true}).click(); expect((await saved(page)).dropdownLists[0].options[0].label).toBe('Client site');
-  await page.getByRole('button', { name: 'Assign to form', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Assigned field label', exact: true }).fill('Assigned site');
-  await page.getByRole('checkbox', { name: 'Required when saving a record', exact: true }).check();
-  await page.getByRole('button', { name: 'Add to form', exact: true }).click();
-  await expect(page.getByText('Shown in: Employee profiles (Assigned site).', { exact: true })).toBeVisible();
-  await createField(page, 'Work site', 'attendance', 'Work sites', true);
-  await createField(page, 'Pay reference', 'payroll', 'Work sites', true);
   await page.goto('/employees'); await page.getByRole('button', { name: 'Edit Aarav Sharma', exact: true }).click();
   await choose(page.getByRole('combobox', { name: 'Department', exact: true }), 'Operations');
-  await choose(page.getByRole('combobox', { name: 'Assigned site', exact: true }), 'Main office');
   await page.getByRole('button', { name: 'Save changes', exact: true }).click(); await expect(page.getByRole('dialog')).not.toBeVisible();
+  expect((await saved(page)).employees[0].department).toBe('Operations');
   await page.goto(`/attendance?date=${day}`); await page.getByRole('button', { name: 'Edit attendance for Aarav Sharma', exact: true }).click();
   await choose(page.getByRole('combobox', { name: 'Attendance status', exact: true }), 'Remote'); await page.getByRole('textbox', { name: 'Attendance note', exact: true }).fill('Customer meeting');
-  await choose(page.getByRole('combobox', { name: 'Work site', exact: true }), 'Main office'); await page.getByRole('button', { name: 'Save attendance', exact: true }).click();
-  await expect(page.getByRole('row').filter({ hasText: 'Aarav Sharma' }).getByText('Main office', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Bulk mark attendance', exact: true }).click(); await expect(page.getByRole('dialog').getByText('EXTRA DETAILS')).toHaveCount(0); await page.getByRole('checkbox', { name: 'Only fill missing attendance', exact: true }).uncheck(); await page.getByRole('button', { name: 'Apply attendance', exact: true }).click();
-  await expect(page.getByRole('dialog')).not.toBeVisible();
-  const afterBulk = await saved(page); const record = afterBulk.attendance.find(a => a.employeeId === 'EMP-001' && a.date === day)!;
-  expect(record.note).toBe('Customer meeting'); expect(Object.values(record.customValues!)).toHaveLength(1);
-  // Work site is required on single records, but must not block bulk marking of an unmarked day.
-  await page.getByRole('button', { name: 'Clear attendance for Aarav Sharma', exact: true }).click(); await page.getByRole('button', { name: 'Clear record', exact: true }).click();
-  await page.getByRole('button', { name: 'Bulk mark attendance', exact: true }).click(); await page.getByRole('button', { name: 'Apply attendance', exact: true }).click(); await expect(page.getByRole('dialog')).not.toBeVisible();
-  expect((await saved(page)).attendance.find(a => a.employeeId === 'EMP-001' && a.date === day)!.status).toBe('Present');
-  await page.getByRole('button', { name: 'Edit attendance for Aarav Sharma', exact: true }).click(); await choose(page.getByRole('combobox', { name: 'Work site', exact: true }), 'Main office'); await page.getByRole('button', { name: 'Save attendance', exact: true }).click(); await expect(page.getByRole('dialog')).not.toBeVisible();
-  await draft(page); await expect(page.getByRole('button', { name: 'Finalize payroll', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Review payroll for Aarav Sharma', exact: true }).click();
-  await choose(page.getByRole('combobox', { name: 'Pay reference', exact: true }), 'Client site'); await page.getByRole('spinbutton', { name: 'Bonus', exact: true }).fill('900'); await page.getByRole('button', { name: 'Save payroll amounts', exact: true }).click();
+  await page.getByRole('button', { name: 'Save attendance', exact: true }).click(); await expect(page.getByRole('row').filter({ hasText: 'Aarav Sharma' }).getByText('Customer meeting', { exact: true })).toBeVisible();
+  const downloadEvent = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export day', exact: true }).click(); const file = await (await downloadEvent).path(); expect(JSON.stringify(XLSX.utils.sheet_to_json(XLSX.read(await readFile(file!)).Sheets.Sheet1))).toContain('Customer meeting');
+  await page.getByRole('button', { name: 'Bulk mark attendance', exact: true }).click(); await page.getByRole('checkbox', { name: 'Only fill missing attendance', exact: true }).uncheck(); await page.getByRole('button', { name: 'Apply attendance', exact: true }).click(); await expect(page.getByRole('dialog')).not.toBeVisible();
+  expect((await saved(page)).attendance.find(a => a.employeeId === 'EMP-001' && a.date === day)).toMatchObject({ status: 'Present', note: 'Customer meeting' });
+  await draft(page); await page.getByRole('button', { name: 'Review payroll for Aarav Sharma', exact: true }).click();
+  await page.getByRole('spinbutton', { name: 'Bonus', exact: true }).fill('900'); await page.getByRole('button', { name: 'Save payroll amounts', exact: true }).click(); await expect(page.getByRole('dialog')).not.toBeVisible();
   await recalculate(page); await page.getByRole('button', { name: 'Review payroll for Aarav Sharma', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: 'Pay reference', exact: true })).toContainText('Client site'); await expect(page.getByRole('spinbutton', { name: 'Bonus', exact: true })).toHaveValue('0');
-  await page.getByRole('button', { name: 'Save payroll amounts', exact: true }).click();
-  await page.getByRole('button', { name: 'Finalize payroll', exact: true }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Finalize payroll', exact: true }).click();
-  await page.goto('/configuration?section=dropdowns');
-  await page.getByRole('button', { name: 'Edit option Main office', exact: true }).click(); await page.getByRole('textbox', { name: 'Option label', exact: true }).fill('Head office'); await page.getByRole('button', { name: 'Save option', exact: true }).click();
-  await page.getByRole('button', { name: 'Edit option Client site', exact: true }).click(); await page.getByRole('textbox', { name: 'Option label', exact: true }).fill('Project office'); await page.getByRole('button', { name: 'Save option', exact: true }).click();
-  await page.getByRole('button', { name: 'Delete option Head office', exact: true }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Delete entry', exact: true }).click(); await expect(page.getByText('This option has saved selections. Reassign those records or deactivate the option instead.', { exact: true })).toBeVisible(); await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Deactivate option Head office', exact: true }).click();
-  await page.goto('/employees'); await page.getByRole('button', { name: 'Edit Aarav Sharma', exact: true }).click(); await expect(page.getByRole('combobox', { name: 'Assigned site', exact: true })).toContainText('Head office (inactive)'); await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await page.goto('/payslips'); await choose(page.getByRole('combobox', { name: 'Payslip month', exact: true }), monthLabel(lastMonth())); await page.getByRole('button', { name: 'View payslip', exact: true }).click(); await expect(page.getByRole('dialog').getByText('Client site', { exact: true })).toBeVisible(); await page.getByRole('dialog').locator('.no-print').getByRole('button', { name: 'Close', exact: true }).click();
-  await page.goto(`/attendance?date=${day}`); await expect(page.getByRole('row').filter({ hasText: 'Aarav Sharma' }).getByText('Head office', { exact: true })).toBeVisible();
-  const downloadEvent = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export day', exact: true }).click(); const file = await (await downloadEvent).path(); expect(JSON.stringify(XLSX.utils.sheet_to_json(XLSX.read(await readFile(file!)).Sheets.Sheet1))).toContain('Head office');
-  await page.goto('/configuration?section=fields&area=payroll'); await page.getByRole('button', { name: 'Delete field Pay reference', exact: true }).click(); await page.getByRole('button', { name: 'Delete field', exact: true }).click();
-  await page.goto('/payslips'); await choose(page.getByRole('combobox', { name: 'Payslip month', exact: true }), monthLabel(lastMonth())); await page.getByRole('button', { name: 'View payslip', exact: true }).click(); await expect(page.getByRole('dialog').getByText('Client site', { exact: true })).toBeVisible();  await draft(page); await expect(page.getByRole('button',{name:'Finalize payroll',exact:true})).toBeEnabled();
+  await expect(page.getByRole('spinbutton', { name: 'Bonus', exact: true })).toHaveValue('0'); await page.getByRole('button', { name: 'Save payroll amounts', exact: true }).click(); await expect(page.getByRole('dialog')).not.toBeVisible();
+  await expect(page.getByRole('button', { name: 'Finalize payroll', exact: true })).toBeEnabled();
 });
 
 test('attendance create, update, clear, and bulk fill control payroll readiness', async ({ page }) => {
@@ -169,7 +125,7 @@ test('storage quota errors do not commit company changes', async ({ page }) => {
 
 test('configuration remains usable on mobile in dark mode', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/configuration'); await page.getByRole('button', { name: 'Switch to dark mode', exact: true }).click();
-  for (const section of ['Departments', 'Locations', 'Fields', 'Dropdown lists', 'Custom fields', 'Attendance', 'Payroll', 'Organization']) { await page.getByRole('tab', { name: section, exact: true }).click(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
+  for (const section of ['Departments', 'Locations', 'Attendance', 'Payroll', 'Organization']) { await page.getByRole('tab', { name: section, exact: true }).click(); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
   await page.getByRole('tab', { name: 'Departments', exact: true }).click(); await page.screenshot({ path: 'artifacts/pli-configuration-mobile-dark.png', fullPage: true, animations: 'disabled' });
 });
 

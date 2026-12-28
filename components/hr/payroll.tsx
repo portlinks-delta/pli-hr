@@ -139,16 +139,6 @@ export function PayslipDetail({ row, run }: { row: PayRow; run: Payroll }) {
           <strong>{money(netPay(row))}</strong>
         </div>
       </div>
-      {!!row.customSnapshot?.length && (
-        <dl className="custom-values">
-          {row.customSnapshot.map((field) => (
-            <div key={field.label}>
-              <dt>{field.label}</dt>
-              <dd>{field.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
       <p className="slip-footnote">
         All amounts in Indian Rupees (INR). Finalized{" "}
         {run.finalizedAt && prettyDate(run.finalizedAt)}.<br />
@@ -168,15 +158,6 @@ export function PayslipsPage() {
   const runs = data.payrolls
     .filter((p) => p.status === "Finalized")
     .sort((a, b) => b.month.localeCompare(a.month));
-  const extraLabels = [
-    ...new Set(
-      runs.flatMap((run) =>
-        run.rows.flatMap(
-          (row) => row.customSnapshot?.map((f) => f.label) ?? [],
-        ),
-      ),
-    ),
-  ];
   const slips = runs
     .filter((p) => month === "All months" || p.month === month)
     .flatMap((run) =>
@@ -209,7 +190,6 @@ export function PayslipsPage() {
                 "Overtime INR",
                 "Deductions INR",
                 "Net INR",
-                ...extraLabels.map((label) => `${label} (extra)`),
               ],
               ...slips.map(({ row: r, run }) => [
                 run.month,
@@ -221,11 +201,6 @@ export function PayslipsPage() {
                 r.overtimePay ?? 0,
                 r.deduction,
                 netPay(r),
-                ...extraLabels.map(
-                  (label) =>
-                    r.customSnapshot?.find((f) => f.label === label)?.value ??
-                    "",
-                ),
               ]),
             ])
           }

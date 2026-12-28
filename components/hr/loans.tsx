@@ -44,9 +44,9 @@ import {
 
 const FILTERS: LoanState[] = ["Active", "Pending", "Closed"];
 /** An empty box is missing, not zero. */
-const toNumber = (s: string) => (s.trim() ? Number(s) : NaN);
+export const toNumber = (s: string) => (s.trim() ? Number(s) : NaN);
 
-function Lines({ rows }: { rows: [string, string][] }) {
+export function Lines({ rows }: { rows: [string, string][] }) {
   return (
     <div className="salary-breakdown">
       {rows.map(([label, value]) => (

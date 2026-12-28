@@ -1,5 +1,4 @@
 import {
-  customSnapshot,
   employeeError,
   hashText,
   netPay,
@@ -356,10 +355,6 @@ export function finalizePayroll(data: HRData, payrollId: string): HRData {
             finalizedAt: today(),
             company: data.settings.company,
             reopened: false,
-            rows: p.rows.map((r) => ({
-              ...r,
-              customSnapshot: customSnapshot(data, "payroll", r.customValues),
-            })),
           }
         : p,
     ),

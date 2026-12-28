@@ -32,13 +32,6 @@ import {
 import { useHR } from "./provider";
 import { downloadExcel } from "./excel";
 import { BulkImport } from "./bulk-import";
-import { CustomInputs, CustomValues } from "./custom-inputs";
-import {
-  customValuesError,
-  customHeaders,
-  customColumns,
-  type FieldValues,
-} from "@/lib/hr";
 import { CheckField } from "./configuration";
 import { PunchCount, PunchTimes, syncLabel } from "./machines";
 import {
@@ -120,9 +113,6 @@ function AttendanceForm({
     record?.checkOut ?? initialTiming.end,
   );
   const [note, setNote] = useState(record?.note ?? "");
-  const [customValues, setCustomValues] = useState<FieldValues>(
-    record?.customValues ?? {},
-  );
   useEffect(() => {
     if (initial) return;
     const current = data.attendance.find(
@@ -138,7 +128,6 @@ function AttendanceForm({
     setCheckIn(current?.checkIn ?? nextTiming.start);
     setCheckOut(current?.checkOut ?? nextTiming.end);
     setNote(current?.note ?? "");
-    setCustomValues(current?.customValues ?? {});
   }, [date, employeeId, data, initial]);
   const selectedTiming =
     timings.find((t) => t.id === timingId) ?? defaultTiming;
@@ -151,7 +140,7 @@ function AttendanceForm({
     selectedTiming,
   );
   const fromMachine = record?.source === "machine";
-  // Notes and extra fields can change without replacing the machine's record.
+  // The note can change without replacing the machine's record.
   const corrected =
     fromMachine &&
     (status !== record.status ||
@@ -175,13 +164,6 @@ function AttendanceForm({
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    const fieldError = customValuesError(
-      data,
-      "attendance",
-      customValues,
-      record?.customValues ?? {},
-    );
-    if (fieldError) return setError(fieldError);
     const employee = data.employees.find((e) => e.id === employeeId);
     if (!employee || !validDate(date) || !isEmployed(employee, date))
       return setError("Choose an employee and a date within their employment.");
@@ -225,7 +207,6 @@ function AttendanceForm({
                 ? { timingId, checkIn, checkOut }
                 : {}),
               note: note.trim(),
-              customValues,
               ...(fromMachine && !corrected && { source: "machine" as const }),
             },
           ],
@@ -329,11 +310,6 @@ function AttendanceForm({
           onChange={(e) => setNote(e.target.value)}
         />
       </Field>
-      <CustomInputs
-        scope="attendance"
-        values={customValues}
-        onChange={setCustomValues}
-      />
       {error && (
         <p role="alert" className="form-error">
           {error}
@@ -450,8 +426,6 @@ function BulkAttendance({
                   : {}),
                 note:
                   old?.source === "machine" ? reason.trim() : (old?.note ?? ""),
-                // Extra fields are edited per record; bulk marking keeps them.
-                customValues: old?.customValues ?? {},
               };
             }),
           ],
@@ -645,16 +619,6 @@ export function AttendancePage() {
       if (existing.status !== nextStatus) askReason(employeeId, nextStatus);
       return;
     }
-    const fieldError = customValuesError(
-      data,
-      "attendance",
-      existing?.customValues ?? {},
-      existing?.customValues ?? {},
-    );
-    if (fieldError) {
-      setEdit({ employeeId, date });
-      return toast.info("Complete required extra fields for this record.");
-    }
     const shift =
       timings.find((t) => t.id === (shiftId ?? existing?.timingId)) ?? timings[0];
     // Keep times that were really recorded.
@@ -677,7 +641,6 @@ export function AttendancePage() {
               ? { timingId: shift.id, checkIn, checkOut }
               : {}),
             note: existing?.note ?? "",
-            customValues: existing?.customValues ?? {},
           },
         ],
       }))
@@ -698,11 +661,6 @@ export function AttendancePage() {
       (a) => a.employeeId === emp.id && a.date === date,
     );
     if (existing?.source === "machine") return askReason(emp.id);
-    const values = existing?.customValues ?? {};
-    if (customValuesError(data, "attendance", values)) {
-      setEdit({ employeeId: emp.id, date });
-      return toast.info("Complete required extra fields for this record.");
-    }
     if (
       update((d) =>
         punch(d, emp.id, date, action, {
@@ -791,10 +749,7 @@ export function AttendancePage() {
     const rec = data.attendance.find(
       (a) => a.employeeId === e.id && a.date === date,
     );
-    return (
-      !!rec?.note ||
-      Object.values(rec?.customValues ?? {}).some((v) => v !== "")
-    );
+    return !!rec?.note;
   });
   const showActions =
     manual ||
@@ -814,7 +769,6 @@ export function AttendancePage() {
         "Net hours",
         "Punctuality",
         "Note",
-        ...customHeaders(data, "attendance"),
       ],
       ...filtered.map((e) => {
         const st = attendanceFor(data, e.id, date);
@@ -852,7 +806,6 @@ export function AttendancePage() {
               : "On time"
             : "",
           rec?.note ?? "",
-          ...customColumns(data, "attendance", rec?.customValues),
         ];
       }),
     ]);
@@ -1223,10 +1176,6 @@ export function AttendancePage() {
                   {showNotes && (
                     <TableCell className="max-w-48 whitespace-normal">
                       {record?.note || none}
-                      <CustomValues
-                        scope="attendance"
-                        values={record?.customValues}
-                      />
                     </TableCell>
                   )}
                   {showActions && (

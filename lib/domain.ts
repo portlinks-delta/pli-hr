@@ -14,25 +14,15 @@ import {
   loanPayItems,
   type Loan,
 } from "./loans.ts";
+import {
+  advanceOverpaid,
+  extraPayDue,
+  extraPayEarnings,
+  type ExtraPay,
+} from "./extra-pay.ts";
 
 export type SetupKind = "departments" | "roles" | "locations";
 export type SetupItem = { id: string; name: string; active: boolean };
-export type FieldScope = "employee" | "attendance" | "payroll";
-export type FieldValues = Record<string, string | number | boolean>;
-export type DropdownOption = { id: string; label: string; active: boolean };
-export type DropdownList = {
-  id: string;
-  name: string;
-  options: DropdownOption[];
-};
-export type CustomField = {
-  id: string;
-  label: string;
-  type: "text" | "number" | "date" | "dropdown" | "checkbox";
-  required: boolean;
-  scope: FieldScope;
-  listId?: string;
-};
 export type Taxable = "Yes" | "No" | "Partially";
 export type SalaryItem = {
   id: string;
@@ -104,7 +94,6 @@ export type Employee = {
   departmentId?: string;
   roleId?: string;
   locationId?: string;
-  customValues?: Record<string, string | number | boolean>;
   componentValues?: Record<string, number>;
   /** Missing means full-time. */
   employmentType?: EmploymentType;
@@ -123,7 +112,6 @@ export type Attendance = {
   /** Blank while the employee is still checked in. */
   checkOut?: string;
   note?: string;
-  customValues?: FieldValues;
   /** Missing means marked by hand, which a machine sync never changes. */
   source?: "machine";
 };
@@ -164,8 +152,6 @@ export type PayRow = {
   overtimeHours?: number;
   overtimeRate?: number;
   overtimePay?: number;
-  customValues?: FieldValues;
-  customSnapshot?: { label: string; value: string }[];
 };
 export type Payroll = {
   id: string;
@@ -207,10 +193,9 @@ export type HRData = {
   settings: Settings;
   config: Configuration;
   lists: Record<SetupKind, SetupItem[]>;
-  customFields: CustomField[];
-  dropdownLists: DropdownList[];
   documents?: EmployeeDocument[];
   loans?: Loan[];
+  extraPay?: ExtraPay[];
   attendanceRequests?: AttendanceRequest[];
   employeeDrafts?: EmployeeDraft[];
   approvals?: ApprovalRequest[];
@@ -637,6 +622,7 @@ function payingItems(data: HRData) {
 export function payrollSourceKey(data: HRData, month: string) {
   // Exclude unrelated months and payroll edits when detecting stale drafts.
   const loans = loanDeductions(data, month);
+  const extraPay = extraPayDue(data, month);
   const source = JSON.stringify({
     month,
     config: {
@@ -668,14 +654,16 @@ export function payrollSourceKey(data: HRData, month: string) {
         l.start <= monthEnd(month) &&
         l.end >= `${month}-01`,
     ),
-    // Only present when a loan is due, so drafts saved without loans stay current.
+    // Only present when something is due, so drafts saved without them stay current.
     ...(loans.length && { loans }),
+    ...(extraPay.length && { extraPay }),
   });
   return hashText(source);
 }
 export function makePayroll(data: HRData, month: string): Payroll {
   const days = workingDates(data, month);
   const loans = loanDeductions(data, month);
+  const extraPay = extraPayDue(data, month);
   const rows = data.employees
     .filter((e) => days.some((day) => isEmployed(e, day)))
     .map((e) => {
@@ -722,14 +710,20 @@ export function makePayroll(data: HRData, month: string): Payroll {
             amount,
           };
         });
+      const extra = extraPay.filter((p) => p.employeeId === e.id);
       items.push(
+        // Recovered from salary only, never from the claims and payments added below.
         ...loanPayItems(
-          loans.filter((l) => l.employeeId === e.id),
+          [
+            ...loans.filter((l) => l.employeeId === e.id),
+            ...extra.filter((p) => p.kind === "deduction"),
+          ],
           items.reduce(
             (s, i) => s + (i.kind === "earning" ? i.amount : -i.amount),
             salary,
           ),
         ),
+        ...extraPayEarnings(extra),
       );
       return {
         employeeId: e.id,
@@ -756,7 +750,6 @@ export function makePayroll(data: HRData, month: string): Payroll {
           ? data.config.payroll.overtimeRate
           : 0,
         overtimePay: 0,
-        customValues: currentCustomValues(data, 'payroll', data.payrolls.find(p => p.month === month && p.status === 'Draft')?.rows.find(r => r.employeeId === e.id)?.customValues),
       };
     });
   return {
@@ -808,12 +801,14 @@ export function payrollIssues(data: HRData, run: Payroll): string[] {
   )
     issues.push("Correct invalid amounts or deductions that exceed earnings.");
   for (const row of run.rows) {
-    const error = customValuesError(data, "payroll", row.customValues ?? {});
-    if (error) issues.push(`${row.name}: ${error}`);
     const loan = loanOverpaid(data, row.employeeId, row.items ?? []);
     if (loan)
       issues.push(
         `${row.name}: the EMI for "${loan.name}" is more than the amount outstanding.`,
+      );
+    if (advanceOverpaid(data, row.employeeId, row.items ?? []))
+      issues.push(
+        `${row.name}: the salary advance recovery is more than the amount outstanding.`,
       );
   }
   return issues;
@@ -847,12 +842,7 @@ export function employeeError(data: HRData, e: Employee) {
     ].some((n) => !Number.isFinite(n) || n < 0 || n > 1e10)
   )
     return "Salary amounts must be nonnegative numbers.";
-  return customValuesError(
-    data,
-    "employee",
-    e.customValues ?? {},
-    data.employees.find((other) => other.id === e.id)?.customValues ?? {},
-  );
+  return "";
 }
 export function deleteEmployee(source: HRData, id: string): HRData {
   const data = removeFromApprovals(source, id);
@@ -867,6 +857,9 @@ export function deleteEmployee(source: HRData, id: string): HRData {
     ...(data.loans && {
       loans: data.loans.filter((l) => l.employeeId !== id),
     }),
+    ...(data.extraPay && {
+      extraPay: data.extraPay.filter((p) => p.employeeId !== id),
+    }),
     ...(data.attendanceRequests && {
       attendanceRequests: data.attendanceRequests.filter(
         (r) => r.employeeId !== id,
@@ -878,153 +871,6 @@ export function deleteEmployee(source: HRData, id: string): HRData {
     payrolls: data.payrolls.map((p) =>
       p.status === "Draft"
         ? { ...p, rows: p.rows.filter((r) => r.employeeId !== id) }
-        : p,
-    ),
-  };
-}
-
-export function fieldsFor(data: HRData, scope: FieldScope) {
-  return data.customFields.filter((f) => f.scope === scope);
-}
-export function fieldValueLabel(
-  data: HRData,
-  field: CustomField,
-  value: unknown,
-) {
-  if (value === undefined || value === "") return "";
-  if (field.type === "dropdown")
-    return (
-      data.dropdownLists
-        .find((l) => l.id === field.listId)
-        ?.options.find((o) => o.id === value)?.label ?? String(value)
-    );
-  if (field.type === "checkbox") return value ? "Yes" : "No";
-  return String(value);
-}
-export function customValuesError(
-  data: HRData,
-  scope: FieldScope,
-  values: FieldValues,
-  previous: FieldValues = values,
-  required = true,
-): string {
-  for (const [id, value] of Object.entries(values)) {
-    const field = data.customFields.find(
-      (f) => f.id === id && f.scope === scope,
-    );
-    if (!field) return "This record contains an unknown extra field.";
-    if (value === "") continue;
-    if (
-      field.type === "number" &&
-      (typeof value !== "number" || !Number.isFinite(value))
-    )
-      return `${field.label} must be a number.`;
-    if (field.type === "text" && typeof value !== "string")
-      return `${field.label} must be text.`;
-    if (field.type === "date" && !validDate(value))
-      return `${field.label} must be a valid date.`;
-    if (field.type === "checkbox" && typeof value !== "boolean")
-      return `${field.label} must be checked or unchecked.`;
-    if (field.type === "dropdown") {
-      const option = data.dropdownLists
-        .find((l) => l.id === field.listId)
-        ?.options.find((o) => o.id === value);
-      if (!option || (!option.active && previous[id] !== value))
-        return `Choose an active ${field.label} option.`;
-    }
-  }
-  if (required)
-    for (const field of fieldsFor(data, scope)) {
-      const value = values[field.id];
-      if (
-        field.required &&
-        (value === undefined ||
-          value === "" ||
-          (field.type === "checkbox" && value !== true))
-      )
-        return `${field.label} is required.`;
-    }
-  return "";
-}
-export function currentCustomValues(data: HRData, scope: FieldScope, values: FieldValues = {}): FieldValues {
-  return Object.fromEntries(Object.entries(values).filter(([id, value]) => !customValuesError(data, scope, { [id]: value }, { [id]: value }, false)));
-}
-export function customSnapshot(
-  data: HRData,
-  scope: FieldScope,
-  values: FieldValues = {},
-) {
-  return fieldsFor(data, scope)
-    .filter((f) => values[f.id] !== undefined && values[f.id] !== "")
-    .map((f) => ({
-      label: f.label,
-      value: fieldValueLabel(data, f, values[f.id]),
-    }));
-}
-export function customHeaders(data: HRData, scope: FieldScope) {
-  return fieldsFor(data, scope).map((f) => `${f.label} (extra)`);
-}
-export function customColumns(
-  data: HRData,
-  scope: FieldScope,
-  values: FieldValues = {},
-) {
-  return fieldsFor(data, scope).map((f) =>
-    fieldValueLabel(data, f, values[f.id]),
-  );
-}
-export function customFieldUsage(
-  data: HRData,
-  fieldId: string,
-  optionId?: string,
-) {
-  const field = data.customFields.find((f) => f.id === fieldId);
-  if (!field) return 0;
-  const records =
-    field.scope === "employee"
-      ? data.employees
-      : field.scope === "attendance"
-        ? data.attendance
-        : data.payrolls
-            .filter((p) => p.status === "Draft")
-            .flatMap((p) => p.rows);
-  return records.filter((r) => {
-    const value = r.customValues?.[fieldId];
-    return optionId ? value === optionId : value !== undefined && value !== "";
-  }).length;
-}
-export function dropdownOptionUsage(
-  data: HRData,
-  listId: string,
-  optionId: string,
-) {
-  return data.customFields
-    .filter((f) => f.listId === listId)
-    .reduce((sum, f) => sum + customFieldUsage(data, f.id, optionId), 0);
-}
-export function deleteCustomField(data: HRData, fieldId: string): HRData {
-  const remove = (values: FieldValues = {}) =>
-    Object.fromEntries(Object.entries(values).filter(([id]) => id !== fieldId));
-  return {
-    ...data,
-    customFields: data.customFields.filter((f) => f.id !== fieldId),
-    employees: data.employees.map((e) => ({
-      ...e,
-      customValues: remove(e.customValues),
-    })),
-    attendance: data.attendance.map((a) => ({
-      ...a,
-      customValues: remove(a.customValues),
-    })),
-    payrolls: data.payrolls.map((p) =>
-      p.status === "Draft"
-        ? {
-            ...p,
-            rows: p.rows.map((r) => ({
-              ...r,
-              customValues: remove(r.customValues),
-            })),
-          }
         : p,
     ),
   };

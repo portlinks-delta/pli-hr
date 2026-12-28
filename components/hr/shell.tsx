@@ -7,6 +7,7 @@ import { useTheme } from "next-themes";
 import {
   BadgeCheck,
   Bell,
+  ReceiptIndianRupee,
   CalendarClock,
   ChevronDown,
   Menu,
@@ -40,6 +41,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [query, setQuery] = useState("");
   const pending = data.leaves.filter((l) => l.status === "Pending");
   const corrections = pendingRequests(data);
+  const claims = (data.extraPay ?? []).filter(
+    (p) => p.kind === "reimbursement" && p.status === "Pending",
+  );
   const waiting = pending.length + corrections.length;
   const approvals = (data.approvals ?? []).filter((r) => r.state === "Pending");
   const current = findNav(path);
@@ -220,7 +224,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 }
               >
                 <Bell size={19} />
-                {waiting + approvals.length > 0 && <span />}
+                {waiting + claims.length + approvals.length > 0 && <span />}
               </PopoverTrigger>
               <PopoverContent align="end" className="w-80">
                 <h3 className="font-semibold mb-3">Pending requests</h3>
@@ -264,6 +268,19 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </div>
                   </Link>
                 ))}
+                {claims.map((p) => (
+                  <Link key={p.id} className="notification-item" href="/reimbursements">
+                    <span className="notification-icon">
+                      <ReceiptIndianRupee size={16} />
+                    </span>
+                    <div>
+                      <strong>
+                        {data.employees.find((e) => e.id === p.employeeId)?.name}
+                      </strong>
+                      <p>{p.type} reimbursement</p>
+                    </div>
+                  </Link>
+                ))}
                 {approvals.map((r) => (
                   <Link key={r.id} className="notification-item" href="/approvals">
                     <span className="notification-icon">
@@ -275,7 +292,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </div>
                   </Link>
                 ))}
-                {!waiting && !approvals.length && <p className="muted">No pending requests.</p>}
+                {!waiting && !claims.length && !approvals.length && <p className="muted">No pending requests.</p>}
               </PopoverContent>
             </Popover>
             <Popover>

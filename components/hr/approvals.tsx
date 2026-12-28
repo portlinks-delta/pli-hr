@@ -88,7 +88,7 @@ function rowLines(before: PayRow, after: PayRow): Line[] {
     ["Overtime hours", `${before.overtimeHours ?? 0}`, `${after.overtimeHours ?? 0}`],
     ["Net pay", money(netPay(before)), money(netPay(after))],
   ]);
-  return lines.length ? lines : [["Extra fields", "—", "Changed"]];
+  return lines.length ? lines : [["Other details", "—", "Changed"]];
 }
 function payLines(data: HRData, before: Pay, after: Pay): Line[] {
   const ids = Object.keys({ ...before.componentValues, ...after.componentValues });

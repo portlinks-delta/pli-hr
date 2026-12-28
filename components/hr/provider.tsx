@@ -15,6 +15,7 @@ import {
   migrateData,
   normalizeNames,
   seedData,
+  storedFileIds,
   type HRData,
 } from "@/lib/hr";
 import { deleteFiles, keepOnlyFiles } from "@/lib/file-store";
@@ -43,12 +44,12 @@ export function HRProvider({ children }: { children: ReactNode }) {
       const normalized = normalizeNames(next);
       assertValidData(normalized);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-      // Files are deleted with their document, whatever removed it.
-      const ids = (normalized.documents ?? []).map((d) => d.id);
+      // Files are deleted with their document or claim, whatever removed it.
+      const ids = storedFileIds(normalized);
       const before = current.current;
-      const gone = (before?.documents ?? [])
-        .map((d) => d.id)
-        .filter((id) => !ids.includes(id));
+      const gone = (before ? storedFileIds(before) : []).filter(
+        (id) => !ids.includes(id),
+      );
       void (before ? deleteFiles(gone) : keepOnlyFiles(ids)).catch(() => {});
       current.current = normalized;
       setData(normalized);

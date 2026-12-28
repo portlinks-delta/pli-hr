@@ -11,7 +11,6 @@ import { Label } from "@/components/ui/label";
 import { useHR } from "./provider";
 import { Panel, Field, FilterSelect, Modal, Status, Empty } from "./shared";
 import {
-  type CustomField,
   type SetupItem,
   type SetupKind,
   TAXABLE,

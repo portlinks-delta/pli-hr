@@ -16,7 +16,6 @@ import { Input } from "@/components/ui/input";
 import { useHR } from "./provider";
 import { PageHeading, PageTabs, Panel, Field, FileButton, Modal, Empty } from "./shared";
 import { CheckField, LeaveTypes, SalaryItems, SetupLists } from "./configuration";
-import { CustomFieldsPanel, DropdownListsPanel } from "./field-configuration";
 import { WorkflowSettings } from "./approvals";
 import { CtcStructure } from "./ctc-structure";
 import { EventForm } from "./calendar-page";
@@ -35,7 +34,6 @@ import {
   type WorkflowKind,
   type AttendanceTiming,
   type CompanyEvent,
-  type FieldScope,
   type HRData,
 } from "@/lib/hr";
 
@@ -535,9 +533,9 @@ function DataSettings() {
         <div className="settings-form form-stack">
           <p className="muted text-sm">
             Changes are saved in this browser. A backup includes employees,
-            custom fields, attendance, leave, payroll, events, and settings.
-            Uploaded document files are not included. Download them from
-            Documents if you need a copy.
+            attendance, leave, payroll, events, and settings.
+            Uploaded documents and bills are not included. Download them from
+            Documents or Reimbursements if you need a copy.
           </p>
           <div className="heading-actions">
             <Button
@@ -630,7 +628,6 @@ function DataSettings() {
 }
 const settingsTabs = [
   { key: "organization", label: "Organization" },
-  { key: "fields", label: "Fields" },
   { key: "attendance", label: "Attendance" },
   { key: "payroll", label: "Payroll" },
   { key: "approvals", label: "Approvals" },
@@ -641,10 +638,6 @@ const subTabs: Record<string, { key: string; label: string }[]> = {
     { key: "departments", label: "Departments" },
     { key: "job-titles", label: "Job titles" },
     { key: "locations", label: "Locations" },
-  ],
-  fields: [
-    { key: "custom", label: "Custom fields" },
-    { key: "dropdowns", label: "Dropdown lists" },
   ],
   approvals: WORKFLOW_KINDS.map((k) => ({ ...k })),
 };
@@ -664,8 +657,6 @@ function legacyTarget(params: URLSearchParams): string | null {
   if (!section) return null;
   if (["departments", "job-titles", "locations"].includes(section))
     return go(`tab=organization&sub=${section}`);
-  if (section === "dropdowns") return go("tab=fields&sub=dropdowns");
-  if (section === "fields") return go("tab=fields&sub=custom");
   if (section === "attendance" || section === "payroll")
     return go(`tab=${section}`);
   return go("tab=organization");
@@ -685,16 +676,11 @@ function SettingsContent() {
   const subs = subTabs[tab];
   const sub =
     subs?.find((s) => s.key === params.get("sub"))?.key ?? subs?.[0].key;
-  const area = ["employee", "attendance", "payroll"].includes(
-    params.get("area") ?? "",
-  )
-    ? (params.get("area") as FieldScope)
-    : "employee";
   return (
     <>
       <PageHeading
         title="Settings"
-        description="How PLI works: organization lists, fields, attendance and payroll rules, and data backup."
+        description="How PLI works: organization lists, attendance and payroll rules, and data backup."
       />
       <PageTabs
         tabs={settingsTabs}
@@ -715,7 +701,7 @@ function SettingsContent() {
         id="settings-panel"
         role="tabpanel"
         aria-label={settingsTabs.find((t) => t.key === tab)!.label}
-        key={`${tab}-${sub ?? ""}-${area}-${params.get("list") ?? ""}`}
+        key={`${tab}-${sub ?? ""}`}
       >
         {tab === "organization" ? (
           <SetupLists
@@ -727,12 +713,6 @@ function SettingsContent() {
                   : "departments"
             }
           />
-        ) : tab === "fields" ? (
-          sub === "dropdowns" ? (
-            <DropdownListsPanel initialList={params.get("list") ?? undefined} />
-          ) : (
-            <CustomFieldsPanel area={area} />
-          )
         ) : tab === "attendance" ? (
           <AttendanceSettings />
         ) : tab === "payroll" ? (

@@ -175,7 +175,6 @@ export function syncMachines(
       checkIn: times[0],
       checkOut: inside ? "" : times.at(-1)!,
       note: old?.note ?? "",
-      customValues: old?.customValues ?? {},
       source: "machine",
     };
     if (!old) result.added++;

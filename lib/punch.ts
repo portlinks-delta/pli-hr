@@ -57,7 +57,6 @@ export function punch(
     status: worked ? old!.status : "Present",
     timingId: timing.id,
     note: old?.note ?? "",
-    customValues: old?.customValues ?? {},
   };
   if (action === "in") {
     record.checkIn = live ? time : timing.start;

@@ -194,19 +194,14 @@ export function UploadForm({
   );
 }
 
-export function DocumentDetails({
-  document,
-  employeeName,
-}: {
-  document: EmployeeDocument;
-  employeeName: string;
-}) {
+/** Shows a stored file with links to open or download it. */
+export function FilePreview({ id, fileName }: { id: string; fileName: string }) {
   // undefined while loading, null when this browser does not have the file.
   const [url, setUrl] = useState<string | null>();
   useEffect(() => {
     let current = true;
     let created = "";
-    loadFile(document.id)
+    loadFile(id)
       .then((blob) => {
         if (!current) return;
         if (blob) created = URL.createObjectURL(blob);
@@ -217,35 +212,47 @@ export function DocumentDetails({
       current = false;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [document.id]);
-  const image = /\.(png|jpe?g)$/i.test(document.fileName);
+  }, [id]);
+  const image = /\.(png|jpe?g)$/i.test(fileName);
+  return (
+    <div className="document-preview">
+      {url && image ? (
+        // eslint-disable-next-line @next/next/no-img-element -- local file
+        <img src={url} alt={fileName} />
+      ) : (
+        <FileText size={34} />
+      )}
+      <span>{fileName}</span>
+      {url ? (
+        <div className="heading-actions">
+          <a className="outline-link" href={url} target="_blank" rel="noreferrer">
+            <ExternalLink size={16} />
+            Open file
+          </a>
+          <a className="outline-link" href={url} download={fileName}>
+            <Download size={16} />
+            Download
+          </a>
+        </div>
+      ) : (
+        url === null && (
+          <small>File not stored in this browser. Only its details were saved.</small>
+        )
+      )}
+    </div>
+  );
+}
+
+export function DocumentDetails({
+  document,
+  employeeName,
+}: {
+  document: EmployeeDocument;
+  employeeName: string;
+}) {
   return (
     <>
-      <div className="document-preview">
-        {url && image ? (
-          // eslint-disable-next-line @next/next/no-img-element -- local file
-          <img src={url} alt={document.fileName} />
-        ) : (
-          <FileText size={34} />
-        )}
-        <span>{document.fileName}</span>
-        {url ? (
-          <div className="heading-actions">
-            <a className="outline-link" href={url} target="_blank" rel="noreferrer">
-              <ExternalLink size={16} />
-              Open file
-            </a>
-            <a className="outline-link" href={url} download={document.fileName}>
-              <Download size={16} />
-              Download
-            </a>
-          </div>
-        ) : (
-          url === null && (
-            <small>File not stored in this browser. Only its details were saved.</small>
-          )
-        )}
-      </div>
+      <FilePreview id={document.id} fileName={document.fileName} />
       <div className="salary-breakdown">
         {[
           ["Employee", employeeName],

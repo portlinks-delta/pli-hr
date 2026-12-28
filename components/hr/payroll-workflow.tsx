@@ -36,13 +36,8 @@ import { useHR } from "./provider";
 import { RequestedBy, useActor } from "./preview";
 import { downloadExcel } from "./excel";
 import { BulkImport } from "./bulk-import";
-import { CustomInputs } from "./custom-inputs";
 import {
-  customValuesError,
-  currentCustomValues,
-  customSnapshot,
   dropPayrollRequests,
-  fieldsFor,
   gatePayrollEdits,
   pendingEdits,
   pendingFinalize,
@@ -81,15 +76,7 @@ import {
   importPayrollAdjustments,
 } from "@/lib/hr";
 
-function exportPayroll(p: Payroll, data: HRData) {
-  const extraLabels =
-    p.status === "Finalized"
-      ? [
-          ...new Set(
-            p.rows.flatMap((r) => r.customSnapshot?.map((f) => f.label) ?? []),
-          ),
-        ]
-      : fieldsFor(data, "payroll").map((f) => f.label);
+function exportPayroll(p: Payroll) {
   downloadExcel(`payroll-${p.month}.xlsx`, [
     [
       "Employee ID",
@@ -106,7 +93,6 @@ function exportPayroll(p: Payroll, data: HRData) {
       "Deductions INR",
       "Net INR",
       "Status",
-      ...extraLabels.map((label) => `${label} (extra)`),
     ],
     ...p.rows.map((r) => [
       r.employeeId,
@@ -123,13 +109,6 @@ function exportPayroll(p: Payroll, data: HRData) {
       r.deduction,
       netPay(r),
       p.status,
-      ...extraLabels.map(
-        (label) =>
-          (p.status === "Finalized"
-            ? r.customSnapshot
-            : customSnapshot(data, "payroll", r.customValues)
-          )?.find((f) => f.label === label)?.value ?? "",
-      ),
     ]),
   ]);
 }
@@ -166,13 +145,6 @@ function ReviewPay({
   function submit(e: FormEvent) {
     e.preventDefault();
     let sent = false;
-    const fieldError = customValuesError(
-      data,
-      "payroll",
-      form.customValues ?? {},
-      row.customValues ?? {},
-    );
-    if (fieldError) return setError(fieldError);
     if (
       [
         updated.salary,
@@ -314,11 +286,6 @@ function ReviewPay({
         <span>Net pay</span>
         <strong>{money(netPay(updated))}</strong>
       </div>
-      <CustomInputs
-        scope="payroll"
-        values={form.customValues}
-        onChange={(customValues) => setForm({ ...form, customValues })}
-      />
       {needsApproval && <RequestedBy />}
       {error && (
         <p role="alert" className="form-error">
@@ -418,7 +385,6 @@ export function PayrollPage() {
                       bonus: prev.bonus,
                       overtimeHours: prev.overtimeHours ?? 0,
                       overtimePay: prev.overtimePay ?? 0,
-                      customValues: r.customValues ?? prev.customValues,
                     };
                   }),
                 }
@@ -468,7 +434,6 @@ export function PayrollPage() {
                   sourceKey: undefined,
                   finalizedAt: undefined,
                   reopened: true,
-                  rows: p.rows.map(r => ({ ...r, customValues: currentCustomValues(d, 'payroll', r.customValues) })),
                 }
               : p,
           ),
@@ -553,7 +518,7 @@ export function PayrollPage() {
             <>
               <Button
                 variant="outline"
-                onClick={() => exportPayroll(run, data)}
+                onClick={() => exportPayroll(run)}
               >
                 <Download size={16} />
                 Export Excel

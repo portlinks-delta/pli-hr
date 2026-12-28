@@ -3045,58 +3045,6 @@ a {
   }
 }
 
-/* Custom field and reusable dropdown controls */
-.custom-field {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-}
-.custom-field .text-link {
-  white-space: normal;
-}
-.custom-values {
-  display: grid;
-  gap: 10px;
-  padding: 14px 0;
-  font-size: 13px;
-  color: var(--foreground);
-}
-.custom-values > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 15px;
-  justify-content: space-between;
-}
-.custom-values dt {
-  color: var(--muted-foreground);
-}
-.custom-values dd {
-  overflow-wrap: anywhere;
-  max-width: 100%;
-}
-[data-slot="table-cell"] .custom-values {
-  font-size: 11px;
-  padding-bottom: 0;
-  gap: 5px;
-}
-.dropdown-list-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 18px;
-  padding: 24px 0 10px;
-}
-.dropdown-list-heading h3 {
-  color: var(--foreground);
-  font-size: 16px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-.dropdown-list-heading .heading-actions {
-  flex-wrap: wrap;
-}
 .sidebar {
   overflow-y: auto;
 }
@@ -3444,14 +3392,6 @@ details.source-note > summary {
   margin-bottom: 3px;
 }
 @media (max-width: 760px) {
-  .dropdown-list-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .dropdown-list-heading .heading-actions {
-    width: 100%;
-    gap: 8px;
-  }
   .settings-tabs {
     gap: 3px;
   }

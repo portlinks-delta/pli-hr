@@ -66,7 +66,6 @@ export function seedData(): HRData {
     departmentId: setupId("departments", departments[i % 5]),
     roleId: setupId("roles", roles[i % 5]),
     locationId: setupId("locations", ["Bengaluru", "Mumbai", "Remote"][i % 3]),
-    customValues: {},
     componentValues: {
       "pay-allowance": 8000 + (i % 3) * 2000,
       "pay-deduction": 2500 + (i % 4) * 500,
@@ -74,14 +73,12 @@ export function seedData(): HRData {
   }));
   const data: HRData = {
     version: 3,
-    dropdownLists: [],
     config: defaultConfig(),
     lists: {
       departments: setupItems("departments", departments),
       roles: setupItems("roles", roles),
       locations: setupItems("locations", ["Bengaluru", "Mumbai", "Remote"]),
     },
-    customFields: [],
     employees,
     attendance: [],
     leaves: [],
@@ -225,6 +222,7 @@ export * from "./company.ts";
 export * from "./documents.ts";
 export * from "./excel.ts";
 export * from "./loans.ts";
+export * from "./extra-pay.ts";
 export * from "./requests.ts";
 export * from "./punch.ts";
 export * from "./machines.ts";

@@ -8,10 +8,8 @@ import { Input } from "@/components/ui/input";
 import { useHR } from "./provider";
 import { RequestedBy, useActor } from "./preview";
 import { Field, FilterSelect, DatePicker } from "./shared";
-import { CustomInputs } from "./custom-inputs";
 import { CheckField } from "./configuration";
 import {
-  currentCustomValues,
   employeeError,
   EMPLOYMENT_TYPES,
   fillFromCtc,
@@ -36,7 +34,6 @@ function openDraft(data: HRData, { employee: e }: EmployeeDraft): Employee {
     departmentId: listed("departments", e.departmentId),
     roleId: listed("roles", e.roleId),
     locationId: listed("locations", e.locationId),
-    customValues: currentCustomValues(data, "employee", e.customValues),
     componentValues: Object.fromEntries(
       Object.entries(e.componentValues ?? {}).filter(([id]) =>
         data.config.payroll.items.some((i) => i.id === id),
@@ -90,7 +87,6 @@ export function EmployeeForm({
           salary: 50000,
           allowance: 0,
           deduction: 0,
-          customValues: {},
           componentValues: Object.fromEntries(
             data.config.payroll.items
               .filter((c) => c.active && !c.fromCtc)
@@ -401,11 +397,6 @@ export function EmployeeForm({
           {money(form.salary + total("earning") - total("deduction"))}
         </strong>
       </div>
-      <CustomInputs
-        scope="employee"
-        values={form.customValues}
-        onChange={(customValues) => setForm({ ...form, customValues })}
-      />
       {needsApproval && (
         <>
           <RequestedBy />

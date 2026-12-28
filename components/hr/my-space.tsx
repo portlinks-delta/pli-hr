@@ -41,6 +41,7 @@ import {
   Status,
 } from "./shared";
 import { DocumentDetails, UploadForm } from "./documents";
+import { MyExtraPay } from "./extra-pay";
 import { LoanDetails } from "./loans";
 import { MyAttendanceDays, MyLeave } from "./my-requests";
 import { PunchTimes } from "./machines";
@@ -321,10 +322,10 @@ function MyPayContent() {
   const link = useQueryLink();
   const employee = usePreviewEmployee(data);
   const requested = params.get("tab") ?? "";
-  const tab = ["salary", "loans"].includes(requested) ? requested : "payslips";
+  const tab = ["salary", "loans", "advances", "reimbursements"].includes(requested) ? requested : "payslips";
   return (
     <>
-      <PageHeading title="My Pay" description="Your payslips, salary and loans.">
+      <PageHeading title="My Pay" description="Your payslips, salary, loans, advances and reimbursements.">
         <EmployeePicker employee={employee} />
       </PageHeading>
       <PageTabs
@@ -332,6 +333,8 @@ function MyPayContent() {
           { key: "payslips", label: "Payslips" },
           { key: "salary", label: "Salary" },
           { key: "loans", label: "Loans" },
+          { key: "advances", label: "Advances" },
+          { key: "reimbursements", label: "Reimbursements" },
         ]}
         value={tab}
         label="My pay sections"
@@ -343,6 +346,10 @@ function MyPayContent() {
         <SalaryView employee={employee} />
       ) : tab === "loans" ? (
         <LoanList employee={employee} />
+      ) : tab === "advances" ? (
+        <MyExtraPay kind="advance" employee={employee} />
+      ) : tab === "reimbursements" ? (
+        <MyExtraPay kind="reimbursement" employee={employee} />
       ) : (
         <PayslipList employee={employee} />
       )}
