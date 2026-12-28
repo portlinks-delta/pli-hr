@@ -1,6 +1,12 @@
-import type { CompanyProfile } from "./company.ts";
+import type { CompanyKyc, CompanyProfile } from "./company.ts";
 import type { EmployeeDocument } from "./documents.ts";
 import type { AttendanceRequest } from "./requests.ts";
+import type { SalaryStructure } from "./salary.ts";
+import {
+  removeFromApprovals,
+  type ApprovalRequest,
+  type Workflows,
+} from "./approvals.ts";
 import {
   loanDeductions,
   loanOverpaid,
@@ -26,6 +32,7 @@ export type CustomField = {
   scope: FieldScope;
   listId?: string;
 };
+export type Taxable = "Yes" | "No" | "Partially";
 export type SalaryItem = {
   id: string;
   name: string;
@@ -33,6 +40,10 @@ export type SalaryItem = {
   method: "fixed" | "percent";
   value: number;
   active: boolean;
+  /** A label for HR. No tax is calculated. */
+  taxable?: Taxable;
+  /** Created by the CTC structure, so it is not given to employees by default. */
+  fromCtc?: boolean;
 };
 export type LeaveType = {
   id: string;
@@ -66,7 +77,12 @@ export type Configuration = {
     overtimeRate: number;
     items: SalaryItem[];
   };
+  /** Outside `payroll`, which decides whether a draft payroll is up to date. */
+  salaryStructure?: SalaryStructure;
+  workflows?: Workflows;
 };
+export const EMPLOYMENT_TYPES = ["Full-time", "Part-time"] as const;
+export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 export type Employee = {
   id: string;
   name: string;
@@ -87,7 +103,13 @@ export type Employee = {
   locationId?: string;
   customValues?: Record<string, string | number | boolean>;
   componentValues?: Record<string, number>;
+  /** Missing means full-time. */
+  employmentType?: EmploymentType;
+  /** Annual, in INR. */
+  ctc?: number;
 };
+/** An unfinished new employee. Kept apart so payroll and attendance never see it. */
+export type EmployeeDraft = { id: string; savedOn: string; employee: Employee };
 export type AttendanceStatus = "Present" | "Remote" | "Absent" | "On leave";
 export type Attendance = {
   employeeId: string;
@@ -95,6 +117,7 @@ export type Attendance = {
   status: AttendanceStatus;
   timingId?: string;
   checkIn?: string;
+  /** Blank while the employee is still checked in. */
   checkOut?: string;
   note?: string;
   customValues?: FieldValues;
@@ -165,6 +188,9 @@ export type Settings = {
   deduction: number;
   /** Address, logo, tax numbers and registrations. Absent until first saved. */
   profile?: CompanyProfile;
+  /** Created the first time company details are saved. */
+  orgId?: string;
+  kyc?: CompanyKyc;
 };
 export type HRData = {
   version: 3;
@@ -181,6 +207,8 @@ export type HRData = {
   documents?: EmployeeDocument[];
   loans?: Loan[];
   attendanceRequests?: AttendanceRequest[];
+  employeeDrafts?: EmployeeDraft[];
+  approvals?: ApprovalRequest[];
 };
 export const departments = [
   "Engineering",
@@ -328,6 +356,7 @@ export function attendanceWorkMinutes(
 ): number | null {
   if (!record || !["Present", "Remote"].includes(record.status) || !timing)
     return null;
+  if (record.checkOut === "") return null;
   const checkIn = validTime(record.checkIn) ? record.checkIn : timing.start;
   const checkOut = validTime(record.checkOut) ? record.checkOut : timing.end;
   if (!validTime(checkIn) || !validTime(checkOut)) return null;
@@ -578,6 +607,26 @@ export function payday(data: HRData, month: string) {
   }
   return monthEnd(month);
 }
+/** A short fingerprint for noticing that something changed. */
+export function hashText(source: string) {
+  let a = 2166136261,
+    b = 5381;
+  for (let i = 0; i < source.length; i++) {
+    a = Math.imul(a ^ source.charCodeAt(i), 16777619);
+    b = Math.imul(b, 33) ^ source.charCodeAt(i);
+  }
+  return `${source.length}-${a >>> 0}-${b >>> 0}`;
+}
+/** Salary items that can affect pay, without the labels that cannot. */
+function payingItems(data: HRData) {
+  return data.config.payroll.items
+    .filter(
+      (i) =>
+        !i.fromCtc ||
+        data.employees.some((e) => Object.hasOwn(e.componentValues ?? {}, i.id)),
+    )
+    .map(({ taxable: _taxable, fromCtc: _fromCtc, ...item }) => item);
+}
 export function payrollSourceKey(data: HRData, month: string) {
   // Exclude unrelated months and payroll edits when detecting stale drafts.
   const loans = loanDeductions(data, month);
@@ -587,7 +636,7 @@ export function payrollSourceKey(data: HRData, month: string) {
       workdays: data.config.attendance.workdays,
       annualLeaveDays: data.config.attendance.annualLeaveDays,
       leaveTypes: data.config.attendance.leaveTypes,
-      payroll: data.config.payroll,
+      payroll: { ...data.config.payroll, items: payingItems(data) },
     },
     company: data.settings.company,
     employees: data.employees.filter(
@@ -613,14 +662,7 @@ export function payrollSourceKey(data: HRData, month: string) {
     // Only present when a loan is due, so drafts saved without loans stay current.
     ...(loans.length && { loans }),
   });
-  // A compact deterministic pair keeps local backups small; recomputation uses the same source.
-  let a = 2166136261,
-    b = 5381;
-  for (let i = 0; i < source.length; i++) {
-    a = Math.imul(a ^ source.charCodeAt(i), 16777619);
-    b = Math.imul(b, 33) ^ source.charCodeAt(i);
-  }
-  return `${source.length}-${a >>> 0}-${b >>> 0}`;
+  return hashText(source);
 }
 export function makePayroll(data: HRData, month: string): Payroll {
   const days = workingDates(data, month);
@@ -803,7 +845,8 @@ export function employeeError(data: HRData, e: Employee) {
     data.employees.find((other) => other.id === e.id)?.customValues ?? {},
   );
 }
-export function deleteEmployee(data: HRData, id: string): HRData {
+export function deleteEmployee(source: HRData, id: string): HRData {
+  const data = removeFromApprovals(source, id);
   return {
     ...data,
     employees: data.employees.filter((e) => e.id !== id),

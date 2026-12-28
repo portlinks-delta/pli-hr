@@ -17,6 +17,8 @@ import { useHR } from "./provider";
 import { PageHeading, PageTabs, Panel, Field, FileButton, Modal, Empty } from "./shared";
 import { CheckField, LeaveTypes, SalaryItems, SetupLists } from "./configuration";
 import { CustomFieldsPanel, DropdownListsPanel } from "./field-configuration";
+import { WorkflowSettings } from "./approvals";
+import { CtcStructure } from "./ctc-structure";
 import { EventForm } from "./calendar-page";
 import {
   downloadText,
@@ -29,6 +31,8 @@ import {
   timeMinutes,
   today,
   validTime,
+  WORKFLOW_KINDS,
+  type WorkflowKind,
   type AttendanceTiming,
   type CompanyEvent,
   type FieldScope,
@@ -497,6 +501,12 @@ export function PayrollSettings() {
         </form>
       </Panel>
       <SalaryItems />
+      {/* The key reloads its rows when salary items change. */}
+      <CtcStructure
+        key={data.config.payroll.items
+          .map((i) => `${i.id}${i.name}${i.taxable}`)
+          .join()}
+      />
     </>
   );
 }
@@ -526,6 +536,8 @@ function DataSettings() {
           <p className="muted text-sm">
             Changes are saved in this browser. A backup includes employees,
             custom fields, attendance, leave, payroll, events, and settings.
+            Uploaded document files are not included. Download them from
+            Documents if you need a copy.
           </p>
           <div className="heading-actions">
             <Button
@@ -566,7 +578,7 @@ function DataSettings() {
         open={!!pending}
         onOpenChange={(v) => !v && setPending(null)}
         title="Restore this backup?"
-        description="This replaces all current records and settings. Download a backup of your current data first."
+        description="This replaces all current records and settings, and deletes document files that are not in the backup's records. Download a backup of your current data first."
       >
         {pending && (
           <div className="info-strip">
@@ -597,7 +609,7 @@ function DataSettings() {
         open={confirm}
         onOpenChange={setConfirm}
         title="Reset demo data?"
-        description="All local edits will be replaced with the original sample data."
+        description="All local edits will be replaced with the original sample data, and uploaded document files will be deleted."
       >
         <div className="form-actions">
           <Button variant="outline" onClick={() => setConfirm(false)}>
@@ -621,6 +633,7 @@ const settingsTabs = [
   { key: "fields", label: "Fields" },
   { key: "attendance", label: "Attendance" },
   { key: "payroll", label: "Payroll" },
+  { key: "approvals", label: "Approvals" },
   { key: "data", label: "Data" },
 ];
 const subTabs: Record<string, { key: string; label: string }[]> = {
@@ -633,6 +646,7 @@ const subTabs: Record<string, { key: string; label: string }[]> = {
     { key: "custom", label: "Custom fields" },
     { key: "dropdowns", label: "Dropdown lists" },
   ],
+  approvals: WORKFLOW_KINDS.map((k) => ({ ...k })),
 };
 /** Maps old /configuration?section=… and /settings?tab=… links to the new place. */
 function legacyTarget(params: URLSearchParams): string | null {
@@ -723,6 +737,8 @@ function SettingsContent() {
           <AttendanceSettings />
         ) : tab === "payroll" ? (
           <PayrollSettings />
+        ) : tab === "approvals" ? (
+          <WorkflowSettings kind={sub as WorkflowKind} />
         ) : (
           <DataSettings />
         )}

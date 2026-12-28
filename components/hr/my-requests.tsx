@@ -434,9 +434,15 @@ export function MyAttendanceDays({
   );
 }
 
-export function MyLeave({ employee }: { employee: Employee }) {
+export function MyLeave({
+  employee,
+  startApplying = false,
+}: {
+  employee: Employee;
+  startApplying?: boolean;
+}) {
   const { data, update } = useHR();
-  const [applying, setApplying] = useState(false);
+  const [applying, setApplying] = useState(startApplying);
   const year = today().slice(0, 4);
   const allowance = data.config.attendance.annualLeaveDays;
   const used = usedLeave(data, employee.id, year);

@@ -23,6 +23,38 @@ export type CompanyField =
   | Exclude<keyof CompanyProfile, "registrations">
   | RegistrationKey;
 
+export const KYC_STATUSES = ["Not started", "In progress", "Verified"] as const;
+/** Kept by hand. Nothing is checked with an outside service. */
+export type CompanyKyc = {
+  status: (typeof KYC_STATUSES)[number];
+  verifiedOn: string;
+  note: string;
+};
+export const emptyKyc = (): CompanyKyc => ({
+  status: "Not started",
+  verifiedOn: "",
+  note: "",
+});
+/** The first problem with KYC details, or "". */
+export function kycError(value: unknown) {
+  const k = value as CompanyKyc | null;
+  if (
+    !k ||
+    !KYC_STATUSES.includes(k.status) ||
+    typeof k.verifiedOn !== "string" ||
+    typeof k.note !== "string" ||
+    k.note.length > 300
+  )
+    return "Invalid KYC details.";
+  if (k.status !== "Verified")
+    return k.verifiedOn ? "Only a verified KYC has a verified date." : "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(k.verifiedOn)
+    ? ""
+    : "Choose the date KYC was verified.";
+}
+export const newOrgId = () =>
+  String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+
 export const INDIAN_STATES = [
   "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh",
   "Assam", "Bihar", "Chandigarh", "Chhattisgarh",

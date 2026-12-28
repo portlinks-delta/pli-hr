@@ -152,12 +152,15 @@ export function FileButton({
   label,
   accept,
   onFile,
+  onFiles,
   className,
   children,
 }: {
   label: string;
   accept: string;
-  onFile: (file: File) => void;
+  onFile?: (file: File) => void;
+  /** Lets the user choose several files at once. */
+  onFiles?: (files: File[]) => void;
   className?: string;
   children: ReactNode;
 }) {
@@ -178,21 +181,25 @@ export function FileButton({
         className="hidden"
         aria-label={label}
         accept={accept}
+        multiple={!!onFiles}
         onChange={(e) => {
-          const file = e.target.files?.[0];
+          const files = [...(e.target.files ?? [])];
           e.target.value = "";
-          if (file) onFile(file);
+          if (files.length) {
+            onFiles?.(files);
+            onFile?.(files[0]);
+          }
         }}
       />
     </>
   );
 }
 export function Status({ value }: { value: string }) {
-  const tone = ["Active", "Present", "Approved", "Finalized"].includes(value)
+  const tone = ["Active", "Present", "Approved", "Finalized", "Enabled", "Verified"].includes(value)
     ? "green"
-    : ["Pending", "Draft", "Personal"].includes(value)
+    : ["Pending", "Draft", "Personal", "In progress"].includes(value)
       ? "amber"
-      : ["Absent", "Rejected", "Archived", "Cancelled", "Inactive"].includes(
+      : ["Absent", "Rejected", "Archived", "Cancelled", "Inactive", "Withdrawn"].includes(
             value,
           )
         ? "rose"

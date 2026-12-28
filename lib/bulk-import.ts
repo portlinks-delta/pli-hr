@@ -1,5 +1,7 @@
+import { approverBlock } from "./approvals.ts";
 import {
   attendanceFor,
+  EMPLOYMENT_TYPES,
   employeeError,
   fieldsFor,
   isEmployed,
@@ -213,6 +215,7 @@ const EMP = {
   lastDay: ["Last working date", "Last day", "Exit date"],
   salary: ["Basic salary", "Basic", "Monthly basic", "Salary"],
   status: ["Status"],
+  type: ["Employment type", "Employee type"],
 };
 
 export function employeeTemplate(data: HRData): (string | number)[][] {
@@ -231,6 +234,7 @@ export function employeeTemplate(data: HRData): (string | number)[][] {
       "Last working date",
       "Basic salary",
       "Status",
+      "Employment type",
       ...items.map((i) => `${i.name}${i.method === "percent" ? " %" : ""}`),
       ...fieldsFor(data, "employee").map((f) => f.label),
     ],
@@ -246,7 +250,8 @@ export function employeeTemplate(data: HRData): (string | number)[][] {
       "",
       50000,
       "Active",
-      ...items.map((i) => i.value),
+      "Full-time",
+      ...items.map((i) => (i.fromCtc ? "" : i.value)),
       ...fieldsFor(data, "employee").map(() => ""),
     ],
   ];
@@ -327,9 +332,22 @@ export function importEmployees(
       : (existing?.status ?? "Active");
     if (!status) return fail(`Status must be Active or Archived, not "${statusRaw}".`);
 
+    if (existing?.status === "Active" && status === "Archived") {
+      const block = approverBlock(next, existing.id);
+      if (block) return fail(block);
+    }
+    const typeRaw = cols.get(row, EMP.type).toLowerCase().replace(/[\s-]/g, "");
+    const employmentType = typeRaw
+      ? EMPLOYMENT_TYPES.find((t) => t.toLowerCase().replace("-", "") === typeRaw)
+      : existing?.employmentType;
+    if (typeRaw && !employmentType)
+      return fail("Employment type must be Full-time or Part-time.");
+
     const componentValues: Record<string, number> = existing
       ? { ...existing.componentValues }
-      : Object.fromEntries(items.map((c) => [c.id, c.value]));
+      : Object.fromEntries(
+          items.filter((c) => !c.fromCtc).map((c) => [c.id, c.value]),
+        );
     for (const item of items) {
       const aliases = [item.name, `${item.name} %`, `${item.name} percent`];
       const raw = cols.get(row, aliases);
@@ -367,6 +385,7 @@ export function importEmployees(
       status,
       componentValues,
       customValues: custom,
+      ...(employmentType && { employmentType }),
     };
     const message = employeeError(next, employee);
     if (message) {

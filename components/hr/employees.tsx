@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Plus,
   Download,
@@ -17,7 +18,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableHeader,
@@ -27,6 +27,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useHR } from "./provider";
+import { useActor } from "./preview";
 import { downloadExcel } from "./excel";
 import {
   PageHeading,
@@ -37,8 +38,7 @@ import {
   FilterSelect,
   PlainButton,
   Modal,
-  Field,
-  DatePicker,
+  PageTabs,
   Empty,
   Metric,
 } from "./shared";
@@ -48,7 +48,11 @@ import {
   money,
   prettyDate,
   today,
+  approverBlock,
+  gateSalaryChanges,
+  workflowFor,
   type Employee,
+  type EmployeeDraft,
 } from "@/lib/hr";
 
 import { CustomValues } from "./custom-inputs";
@@ -57,13 +61,35 @@ import { EmployeeForm } from "./employee-form";
 import { BulkImport } from "./bulk-import";
 import { employeeTemplate, importEmployees } from "@/lib/hr";
 
+const TABS = ["active", "employees", "part-time", "drafts", "archived"] as const;
+type Tab = (typeof TABS)[number];
+const inTab = (e: Employee, tab: Tab) =>
+  tab === "archived"
+    ? e.status === "Archived"
+    : e.status === "Active" &&
+      (tab === "active" ||
+        (tab === "part-time") === (e.employmentType === "Part-time"));
+
 export function Employees() {
+  return (
+    <Suspense fallback={<p>Loading people…</p>}>
+      <PeopleContent />
+    </Suspense>
+  );
+}
+function PeopleContent() {
+  const params = useSearchParams();
+  const requested = params.get("tab") as Tab;
+  const tab = TABS.includes(requested) ? requested : "active";
+  const actor = useActor();
+  const [size, setSize] = useState("10");
+  const [draft, setDraft] = useState<EmployeeDraft | null>(null);
+  const [removeDraft, setRemoveDraft] = useState<EmployeeDraft | null>(null);
   const { data, update } = useHR();
   const departments = departmentNames(data);
   const [remove, setRemove] = useState<Employee | null>(null);
   const [search, setSearch] = useState("");
   const [department, setDepartment] = useState("All departments");
-  const [status, setStatus] = useState("Active");
   const [page, setPage] = useState(1);
   const [edit, setEdit] = useState<Employee | "new" | null>(null);
   const [profile, setProfile] = useState<Employee | null>(null);
@@ -76,14 +102,24 @@ export function Employees() {
   const filtered = data.employees.filter(
     (e) =>
       (department === "All departments" || e.department === department) &&
-      (status === "All statuses" || e.status === status) &&
-      `${e.name} ${e.email} ${e.role} ${e.id}`
+      inTab(e, tab) &&
+      `${e.name} ${e.email} ${e.role} ${e.code ?? e.id}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
-  const pages = Math.max(1, Math.ceil(filtered.length / 8));
+  const drafts = (data.employeeDrafts ?? []).filter((d) =>
+    `${d.employee.name} ${d.employee.email} ${d.employee.code}`
+      .toLowerCase()
+      .includes(search.toLowerCase()),
+  );
+  const count = (t: Tab) =>
+    t === "drafts"
+      ? (data.employeeDrafts ?? []).length
+      : data.employees.filter((e) => inTab(e, t)).length;
+  const perPage = Number(size);
+  const pages = Math.max(1, Math.ceil(filtered.length / perPage));
   const currentPage = Math.min(page, pages);
-  const rows = filtered.slice((currentPage - 1) * 8, currentPage * 8);
+  const rows = filtered.slice((currentPage - 1) * perPage, currentPage * perPage);
   const active = data.employees.filter((e) => e.status === "Active");
   return (
     <>
@@ -104,6 +140,8 @@ export function Employees() {
                 "Location",
                 "Joined",
                 "Status",
+                "Employment type",
+                "Annual CTC INR",
                 "Basic INR",
                 "Allowance INR",
                 "Deduction INR",
@@ -118,6 +156,8 @@ export function Employees() {
                 e.location,
                 e.joined,
                 e.status,
+                e.employmentType ?? "Full-time",
+                e.ctc ?? "",
                 e.salary,
                 e.allowance,
                 e.deduction,
@@ -140,6 +180,15 @@ export function Employees() {
           ]}
           run={(d, table, mode) =>
             importEmployees(d, table, mode as "add-update" | "add-only")
+          }
+          approval={
+            workflowFor(data, "salary-revision")
+              ? {
+                  note: "Salary changes to existing employees will be sent for approval. Everything else is imported right away.",
+                  gate: (before, after) =>
+                    gateSalaryChanges(before, after, actor?.id ?? ""),
+                }
+              : undefined
           }
         />
         <Button onClick={() => setEdit("new")}>
@@ -169,9 +218,25 @@ export function Employees() {
           tone="green"
         />
       </div>
+      <PageTabs
+        tabs={[
+          { key: "active", label: `Active (${count("active")})` },
+          { key: "employees", label: `Employees (${count("employees")})` },
+          { key: "part-time", label: `Part-time (${count("part-time")})` },
+          { key: "drafts", label: `Drafts (${count("drafts")})` },
+          { key: "archived", label: `Archived (${count("archived")})` },
+        ]}
+        value={tab}
+        label="People views"
+        href={(key) => (key === "active" ? "/people" : `/people?tab=${key}`)}
+      />
       <Panel
-        title="Employee directory"
-        description={`${filtered.length} employees found`}
+        title={tab === "drafts" ? "Employee drafts" : "Employee directory"}
+        description={
+          tab === "drafts"
+            ? "Unfinished employees. They are not in attendance or payroll until you add them."
+            : `${filtered.length} employees found`
+        }
       >
         <div className="table-toolbar">
           <SearchInput
@@ -181,7 +246,7 @@ export function Employees() {
               setPage(1);
             }}
           />
-          <div className="filter-group">
+          {tab !== "drafts" && <div className="filter-group">
             <FilterSelect
               label="Filter department"
               value={department}
@@ -191,17 +256,12 @@ export function Employees() {
               }}
               options={["All departments", ...departments]}
             />
-            <FilterSelect
-              label="Filter employee status"
-              value={status}
-              onChange={(v) => {
-                setStatus(v);
-                setPage(1);
-              }}
-              options={["Active", "Archived", "All statuses"]}
-            />
-          </div>
+          </div>}
         </div>
+        {tab === "drafts" ? (
+          <DraftList drafts={drafts} open={setDraft} remove={setRemoveDraft} />
+        ) : (
+        <>
         <Table>
           <TableHeader>
             <TableRow>
@@ -271,8 +331,8 @@ export function Employees() {
         {!rows.length && <Empty title="No employees found" />}
         <div className="table-pagination">
           <span>
-            Showing {filtered.length ? (currentPage - 1) * 8 + 1 : 0}–
-            {Math.min(currentPage * 8, filtered.length)} of {filtered.length}{" "}
+            Showing {filtered.length ? (currentPage - 1) * perPage + 1 : 0}–
+            {Math.min(currentPage * perPage, filtered.length)} of {filtered.length}{" "}
             employees
           </span>
           <div>
@@ -297,15 +357,65 @@ export function Employees() {
             >
               <ChevronRight size={16} />
             </Button>
+            <FilterSelect
+              label="Rows per page"
+              value={size}
+              onChange={(v) => {
+                setSize(v);
+                setPage(1);
+              }}
+              options={["10", "25", "50"].map((n) => ({
+                value: n,
+                label: `${n} rows`,
+              }))}
+            />
           </div>
         </div>
+        </>
+        )}
       </Panel>
       <Modal
-        open={edit !== null}
+        open={removeDraft !== null}
+        onOpenChange={(open) => !open && setRemoveDraft(null)}
+        title="Delete draft?"
+        description="This permanently deletes the unfinished details."
+      >
+        <p className="font-medium">
+          {removeDraft?.employee.name || removeDraft?.employee.email}
+        </p>
+        <div className="form-actions">
+          <Button variant="outline" onClick={() => setRemoveDraft(null)}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              if (
+                update((d) => ({
+                  ...d,
+                  employeeDrafts: d.employeeDrafts?.filter(
+                    (x) => x.id !== removeDraft?.id,
+                  ),
+                }))
+              ) {
+                setRemoveDraft(null);
+                toast.success("Draft deleted.");
+              }
+            }}
+          >
+            Delete draft
+          </Button>
+        </div>
+      </Modal>
+      <Modal
+        open={edit !== null || draft !== null}
         onOpenChange={(open) => {
-          if (!open) setEdit(null);
+          if (!open) {
+            setEdit(null);
+            setDraft(null);
+          }
         }}
-        title={edit === "new" ? "Add employee" : "Edit employee"}
+        title={edit === "new" || draft ? "Add employee" : "Edit employee"}
         description="Enter employee details and monthly salary amounts."
       >
         {edit && (
@@ -313,6 +423,13 @@ export function Employees() {
             key={typeof edit === "string" ? edit : edit.id}
             employee={edit === "new" ? undefined : edit}
             close={() => setEdit(null)}
+          />
+        )}
+        {draft && (
+          <EmployeeForm
+            key={draft.id}
+            draft={draft}
+            close={() => setDraft(null)}
           />
         )}
       </Modal>
@@ -347,6 +464,8 @@ export function Employees() {
                 {profile.location}
               </p>
               <p>Joined {prettyDate(profile.joined)}</p>
+              <p>{profile.employmentType ?? "Full-time"}</p>
+              {profile.ctc !== undefined && <p>Annual CTC {money(profile.ctc)}</p>}
             </div>
             <CustomValues scope="employee" values={profile.customValues} />
             <div className="salary-breakdown">
@@ -407,7 +526,11 @@ export function Employees() {
           <Button
             onClick={() => {
               if (
-                !update((d) => ({
+                !update((d) => {
+                  const block =
+                    archive?.status === "Active" && approverBlock(d, archive.id);
+                  if (block) throw new Error(block);
+                  return {
                   ...d,
                   employees: d.employees.map((e) =>
                     e.id === archive?.id
@@ -425,7 +548,8 @@ export function Employees() {
                       }
                       : e,
                   ),
-                }))
+                  };
+                })
               )
                 return;
               setArchive(null);
@@ -440,7 +564,7 @@ export function Employees() {
         open={!!remove}
         onOpenChange={(v) => !v && setRemove(null)}
         title="Delete employee?"
-        description="This permanently removes the employee, attendance, leave requests, documents, loans, and draft payroll rows. Finalized payslips keep their saved details."
+        description="This permanently removes the employee, attendance, leave requests, documents, loans, open approval requests, and draft payroll rows. Finalized payslips keep their saved details."
       >
         <p className="font-medium">{remove?.name}</p>
         <p className="muted text-sm">
@@ -468,7 +592,14 @@ export function Employees() {
           <Button
             variant="destructive"
             onClick={() => {
-              if (remove && update((d) => deleteEmployee(d, remove.id))) {
+              if (
+                remove &&
+                update((d) => {
+                  const block = approverBlock(d, remove.id);
+                  if (block) throw new Error(block);
+                  return deleteEmployee(d, remove.id);
+                })
+              ) {
                 setRemove(null);
                 toast.success("Employee deleted.");
               }
@@ -479,5 +610,69 @@ export function Employees() {
         </div>
       </Modal>
     </>
+  );
+}
+
+function DraftList({
+  drafts,
+  open,
+  remove,
+}: {
+  drafts: EmployeeDraft[];
+  open: (draft: EmployeeDraft) => void;
+  remove: (draft: EmployeeDraft) => void;
+}) {
+  if (!drafts.length)
+    return (
+      <Empty
+        title="No drafts"
+        description="Choose Save as draft while adding an employee to finish later."
+      />
+    );
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Employee</TableHead>
+          <TableHead>Employee number</TableHead>
+          <TableHead>Saved</TableHead>
+          <TableHead className="text-right">Actions</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {drafts.map((d, i) => {
+          const name = d.employee.name || d.employee.email;
+          return (
+            <TableRow key={d.id}>
+              <TableCell>
+                <Person name={name} subtitle={d.employee.email} index={i} />
+              </TableCell>
+              <TableCell>{d.employee.code || "—"}</TableCell>
+              <TableCell>{prettyDate(d.savedOn)}</TableCell>
+              <TableCell>
+                <div className="row-actions">
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Continue ${name}`}
+                    onClick={() => open(d)}
+                  >
+                    <Pencil size={15} />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Delete draft ${name}`}
+                    onClick={() => remove(d)}
+                  >
+                    <Trash2 size={15} />
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 }

@@ -1,4 +1,5 @@
 import {
+  BadgeCheck,
   Building2,
   CalendarCheck,
   ChartNoAxesCombined,
@@ -51,6 +52,7 @@ export const NAV: NavGroup[] = [
           { href: "/payslips", label: "Payslips", icon: ReceiptText },
         ],
       },
+      { href: "/approvals", label: "Approvals", icon: BadgeCheck },
       { href: "/reports", label: "Reports", icon: ChartNoAxesCombined },
       { href: "/company", label: "Company", icon: Building2 },
     ],

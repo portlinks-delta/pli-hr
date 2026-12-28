@@ -14,7 +14,9 @@ import {
   type CustomField,
   type SetupItem,
   type SetupKind,
+  TAXABLE,
   type SalaryItem,
+  type Taxable,
   type LeaveType,
 } from "@/lib/hr";
 
@@ -312,6 +314,9 @@ export function SalaryItems() {
                   {item.method === "percent"
                     ? `${item.value}% of basic`
                     : `₹${item.value} monthly default`}
+                  {item.kind === "earning" &&
+                    item.taxable &&
+                    ` · Taxable: ${item.taxable}`}
                 </p>
               </div>
               <Status value={item.active ? "Active" : "Inactive"} />
@@ -427,6 +432,19 @@ export function SalaryItems() {
                 }
               />
             </Field>
+            {edit.kind === "earning" && (
+              <Field label="Taxable">
+                <FilterSelect
+                  label="Taxable"
+                  value={edit.taxable ?? "Yes"}
+                  onChange={(v) => setEdit({ ...edit, taxable: v as Taxable })}
+                  options={TAXABLE}
+                />
+                <p className="muted text-sm">
+                  A label for your records. PLI does not calculate tax.
+                </p>
+              </Field>
+            )}
             <CheckField
               label="Active"
               checked={edit.active}

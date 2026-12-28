@@ -17,6 +17,7 @@ import {
   seedData,
   type HRData,
 } from "@/lib/hr";
+import { deleteFiles, keepOnlyFiles } from "@/lib/file-store";
 import { Button } from "@/components/ui/button";
 import { FileButton, Modal } from "./shared";
 
@@ -42,6 +43,13 @@ export function HRProvider({ children }: { children: ReactNode }) {
       const normalized = normalizeNames(next);
       assertValidData(normalized);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+      // Files are deleted with their document, whatever removed it.
+      const ids = (normalized.documents ?? []).map((d) => d.id);
+      const before = current.current;
+      const gone = (before?.documents ?? [])
+        .map((d) => d.id)
+        .filter((id) => !ids.includes(id));
+      void (before ? deleteFiles(gone) : keepOnlyFiles(ids)).catch(() => {});
       current.current = normalized;
       setData(normalized);
       setRecovery(null);

@@ -64,6 +64,7 @@ import {
   isEmployed,
   isWorkingDay,
   prettyDate,
+  punch,
   timeMinutes,
   today,
   validDate,
@@ -132,7 +133,7 @@ function AttendanceForm({
     selectedTiming,
   );
   const netMinutes = attendanceWorkMinutes(
-    { status, checkIn, checkOut: selectedTiming.end },
+    { status, checkIn, checkOut },
     selectedTiming,
   );
   const [error, setError] = useState("");
@@ -148,7 +149,6 @@ function AttendanceForm({
     setStatus(nextStatus);
     if (nextStatus !== "Absent") {
       if (!checkIn) setCheckIn(selectedTiming.start);
-      setCheckOut(selectedTiming.end);
     }
   }
   function submit(e: FormEvent) {
@@ -170,14 +170,13 @@ function AttendanceForm({
       return setError(
         "This day has approved leave. Update the leave request first.",
       );
-    const fixedCheckOut = selectedTiming.end;
     if (status !== "Absent") {
       if (!validTime(checkIn))
         return setError("Enter a valid punch-in time.");
-      if (timeMinutes(checkIn) >= timeMinutes(fixedCheckOut))
-        return setError(
-          "Punch-in time must be before the shift check-out time.",
-        );
+      if (checkOut ? !validTime(checkOut) : date !== today())
+        return setError("Enter a valid check-out time.");
+      if (checkOut && timeMinutes(checkIn) > timeMinutes(checkOut))
+        return setError("Check-out time cannot be before punch-in time.");
     }
     if (
       update((d) => {
@@ -197,7 +196,7 @@ function AttendanceForm({
               date,
               status,
               ...(status !== "Absent"
-                ? { timingId, checkIn, checkOut: fixedCheckOut }
+                ? { timingId, checkIn, checkOut }
                 : {}),
               note: note.trim(),
               customValues,
@@ -263,12 +262,13 @@ function AttendanceForm({
                 onChange={(e) => setCheckIn(e.target.value)}
               />
             </Field>
-            <Field label="Check-out time (shift end)">
+            <Field label="Check-out time">
               <Input
                 aria-label="Check-out time"
                 type="time"
-                readOnly
-                value={selectedTiming.end}
+                required={date !== today()}
+                value={checkOut}
+                onChange={(e) => setCheckOut(e.target.value)}
               />
             </Field>
           </div>
@@ -541,22 +541,10 @@ export function AttendancePage() {
     date: string;
   } | null>(null);
   const [bulk, setBulk] = useState(false);
-  function currentISTTime() {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Asia/Kolkata",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).formatToParts(new Date());
-    const h = parts.find((p) => p.type === "hour")?.value ?? "09";
-    const m = parts.find((p) => p.type === "minute")?.value ?? "00";
-    return `${h === "24" ? "00" : h}:${m}`;
-  }
   function quickMarkStatus(
     employeeId: string,
     nextStatus: AttendanceStatus,
     shiftId?: string,
-    customCheckIn?: string,
   ) {
     if (date > today()) return toast.error("Future attendance cannot be marked.");
     if (!isWorkingDay(data, date))
@@ -578,11 +566,11 @@ export function AttendancePage() {
     }
     const shift =
       timings.find((t) => t.id === (shiftId ?? existing?.timingId)) ?? timings[0];
-    const checkIn =
-      customCheckIn ??
-      (existing?.checkIn && timeMinutes(existing.checkIn) < timeMinutes(shift.end)
-        ? existing.checkIn
-        : shift.start);
+    // Keep times that were really recorded.
+    const checkIn = existing?.checkIn || shift.start;
+    const checkOut = existing?.checkIn
+      ? (existing.checkOut ?? shift.end)
+      : shift.end;
     if (
       update((d) => ({
         ...d,
@@ -595,7 +583,7 @@ export function AttendancePage() {
             date,
             status: nextStatus,
             ...(nextStatus !== "Absent"
-              ? { timingId: shift.id, checkIn, checkOut: shift.end }
+              ? { timingId: shift.id, checkIn, checkOut }
               : {}),
             note: existing?.note ?? "",
             customValues: existing?.customValues ?? {},
@@ -615,26 +603,22 @@ export function AttendancePage() {
     const emp = data.employees.find((e) => e.id === quickEmployeeId);
     if (!emp || !isEmployed(emp, date))
       return toast.error("Choose an active employee for this date.");
-    const shift = timings.find((t) => t.id === quickTimingId) ?? timings[0];
-    if (!shift) return;
-    if (action === "in") {
-      const nowTime = currentISTTime();
-      const nowMins = timeMinutes(nowTime);
-      const startMins = timeMinutes(shift.start);
-      const endMins = timeMinutes(shift.end);
-      const punchTime =
-        nowMins >= startMins && nowMins < endMins ? nowTime : shift.start;
-      quickMarkStatus(emp.id, "Present", shift.id, punchTime);
-      return;
+    const values =
+      data.attendance.find((a) => a.employeeId === emp.id && a.date === date)
+        ?.customValues ?? {};
+    if (customValuesError(data, "attendance", values)) {
+      setEdit({ employeeId: emp.id, date });
+      return toast.info("Complete required extra fields for this record.");
     }
-    const existing = data.attendance.find(
-      (a) => a.employeeId === emp.id && a.date === date,
-    );
-    const inTime =
-      existing?.checkIn && timeMinutes(existing.checkIn) < timeMinutes(shift.end)
-        ? existing.checkIn
-        : shift.start;
-    quickMarkStatus(emp.id, "Present", shift.id, inTime);
+    if (
+      update((d) =>
+        punch(d, emp.id, date, action, {
+          // Checking out keeps the shift chosen at check-in.
+          timingId: action === "in" ? quickTimingId : undefined,
+        }),
+      )
+    )
+      toast.success(`${emp.name} checked ${action}.`);
   }
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -706,7 +690,7 @@ export function AttendancePage() {
           {
             status: quickStatus,
             checkIn: quickRecord?.checkIn ?? quickShift?.start,
-            checkOut: quickShift?.end,
+            checkOut: quickRecord?.checkOut ?? quickShift?.end,
           },
           quickShift,
         )
@@ -740,7 +724,7 @@ export function AttendancePage() {
         const checkIn = hasTiming
           ? rec?.checkIn || timing!.start
           : "";
-        const checkOut = hasTiming ? timing!.end : "";
+        const checkOut = hasTiming ? (rec?.checkOut ?? timing!.end) : "";
         const punctuality = hasTiming
           ? attendancePunctuality({ status: st, checkIn }, timing)
           : null;
@@ -834,7 +818,9 @@ export function AttendancePage() {
             )}
           </div>
           <p className="muted text-sm">
-            Mon–Sat shift check-in & check-out (9h shift − 1h break = 8h net work).
+            {date === today()
+              ? "Saves the actual time. Net work leaves out a 1h break."
+              : "Saves the shift times, because this day has passed."}
           </p>
         </div>
         <div className="quick-punch-controls">
@@ -1030,7 +1016,7 @@ export function AttendancePage() {
                       (() => {
                         const timing = attendanceTimingFor(data, record);
                         const inTime = record?.checkIn || timing.start;
-                        const outTime = timing.end;
+                        const outTime = record?.checkOut ?? timing.end;
                         const punctuality = attendancePunctuality(
                           { status, checkIn: inTime },
                           timing,
@@ -1047,7 +1033,7 @@ export function AttendancePage() {
                             <div className="attendance-timing-meta">
                               <span>
                                 In {formatTime12h(inTime)} · Out{" "}
-                                {formatTime12h(outTime)}
+                                {outTime ? formatTime12h(outTime) : "—"}
                               </span>
                               {workMins !== null && (
                                 <span>

@@ -25,6 +25,20 @@ Use the moon/sun button in the top bar to switch themes. Your preference is save
 - Each employee has 24 calendar days of leave per year, shared across all leave types. Pending requests reserve days; approved requests also appear in attendance and the calendar.
 - Company events can be added, edited, and deleted. Employee and payroll records can be exported as Excel files. Imports accept Excel (.xlsx, .xls) and CSV.
 
+## People, attendance, and documents
+
+- People has tabs for active, full-time, part-time, draft, and archived employees. Drafts stay out of attendance and payroll until you add them.
+- Employees check in and out from My Attendance. Today saves the actual time; quick punches for earlier days use the shift times.
+- Uploaded documents are stored in this browser (IndexedDB). JSON backups include their details but not the files.
+
+## Salary from CTC
+
+Save a CTC structure under Settings > Payroll, then use Fill from CTC in the employee form. Percentages must total 100%. Fixed amounts and rounding are balanced in Special Allowance. CTC here means yearly earnings. The Taxable setting is a label; no tax is calculated.
+
+## Approvals
+
+Set up approvers under Settings > Approvals for payroll edits, payroll finalizing, and salary revisions. Each can have several levels. Without a workflow, changes apply right away. People act through the "Preview as" picker, so this shows the process but does not control access.
+
 ## Checks
 
 ```sh

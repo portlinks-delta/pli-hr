@@ -18,11 +18,14 @@ import {
   type SetupKind,
   type CustomField,
   customValuesError,
+  EMPLOYMENT_TYPES,
 } from "./domain.ts";
-import { companyProfileErrors, isCompanyProfile } from "./company.ts";
+import { companyProfileErrors, isCompanyProfile, kycError } from "./company.ts";
 import { isEmployeeDocument } from "./documents.ts";
 import { loanError } from "./loans.ts";
 import { isAttendanceRequest } from "./requests.ts";
+import { isApprovalRequest, isWorkflows } from "./approvals.ts";
+import { isSalaryStructure, TAXABLE } from "./salary.ts";
 
 function requireCondition(
   condition: unknown,
@@ -362,6 +365,52 @@ export function assertValidData(data: HRData) {
     requireCondition(!problem, problem ?? "");
   }
   requireCondition(
+    data.settings.orgId === undefined || /^\d{6}$/.test(data.settings.orgId),
+    "Invalid organization ID.",
+  );
+  if (data.settings.kyc !== undefined) {
+    const problem = kycError(data.settings.kyc);
+    requireCondition(!problem, problem);
+  }
+  requireCondition(
+    data.config.salaryStructure === undefined ||
+      isSalaryStructure(data.config.salaryStructure),
+    "Invalid CTC structure.",
+  );
+  requireCondition(
+    data.config.workflows === undefined || isWorkflows(data.config.workflows),
+    "Invalid approval workflows.",
+  );
+  if (data.approvals !== undefined) {
+    requireCondition(
+      Array.isArray(data.approvals) && data.approvals.every(isApprovalRequest),
+      "Invalid approval requests.",
+    );
+    unique(
+      data.approvals.map((r) => r.id),
+      "Duplicate approval request IDs.",
+    );
+  }
+  if (data.employeeDrafts !== undefined) {
+    requireCondition(
+      Array.isArray(data.employeeDrafts) &&
+        data.employeeDrafts.every(
+          (d) =>
+            record(d) &&
+            safeId(d.id) &&
+            validDate(d.savedOn) &&
+            record(d.employee) &&
+            [d.employee.name, d.employee.email, d.employee.joined].every(text) &&
+            amount(d.employee.salary),
+        ),
+      "Invalid employee drafts.",
+    );
+    unique(
+      data.employeeDrafts.map((d) => d.id),
+      "Duplicate employee drafts.",
+    );
+  }
+  requireCondition(
     amount(data.settings.allowance) && amount(data.settings.deduction),
     "Invalid salary defaults.",
   );
@@ -468,6 +517,7 @@ export function assertValidData(data: HRData) {
           ["earning", "deduction"].includes(c.kind) &&
           ["fixed", "percent"].includes(c.method) &&
           amount(c.value) &&
+          (c.taxable === undefined || TAXABLE.includes(c.taxable)) &&
           typeof c.active === "boolean",
       ),
     "Invalid salary items.",
@@ -560,6 +610,9 @@ export function assertValidData(data: HRData) {
         validDate(e.joined) &&
         (!e.lastDay || (validDate(e.lastDay) && e.lastDay >= e.joined)) &&
         ["Active", "Archived"].includes(e.status) &&
+        (e.employmentType === undefined ||
+          EMPLOYMENT_TYPES.includes(e.employmentType)) &&
+        (e.ctc === undefined || amount(e.ctc)) &&
         [e.salary, e.allowance, e.deduction].every(amount),
     ),
     "Invalid employee details, dates, or salary.",

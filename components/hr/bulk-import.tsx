@@ -13,6 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useHR } from "./provider";
+import { RequestedBy } from "./preview";
 import { downloadExcel } from "./excel";
 import { Field, FileButton, FilterSelect, Modal } from "./shared";
 import {
@@ -48,6 +49,7 @@ export function BulkImport({
   run,
   disabled,
   disabledReason,
+  approval,
 }: {
   label?: string;
   title: string;
@@ -58,6 +60,8 @@ export function BulkImport({
   run: (data: HRData, table: ImportTable, mode: string) => ImportOutcome;
   disabled?: boolean;
   disabledReason?: string;
+  /** Holds back the changes that need approval. */
+  approval?: { note: string; gate: (before: HRData, after: HRData) => HRData };
 }) {
   const { data, update } = useHR();
   const [open, setOpen] = useState(false);
@@ -98,13 +102,13 @@ export function BulkImport({
     const saved = update((d) => {
       const outcome = run(d, table, mode);
       results = outcome.results;
-      return outcome.data;
+      return approval ? approval.gate(d, outcome.data) : outcome.data;
     });
     if (!saved) return;
     const n = (a: ImportResult["action"]) =>
       results.filter((r) => r.action === a).length;
     toast.success(
-      `Import complete: ${n("add")} added, ${n("update")} updated, ${n("skip")} skipped, ${n("error")} with errors.`,
+      `Import complete: ${n("add")} added, ${n("update")} updated, ${n("skip")} skipped, ${n("error")} with errors.${approval ? " Changes that need approval were sent to Approvals." : ""}`,
     );
     setOpen(false);
     reset();
@@ -223,6 +227,12 @@ export function BulkImport({
                   </p>
                 )}
               </div>
+            </>
+          )}
+          {approval && (
+            <>
+              <RequestedBy />
+              <p className="muted text-sm">{approval.note}</p>
             </>
           )}
           <div className="form-actions">

@@ -49,7 +49,7 @@ test('settings holds configuration and old links remain compatible', async ({ pa
     await page.getByRole('tab', { name: section, exact: true }).click(); await expect(page.getByRole('tab', { name: section, exact: true })).toHaveAttribute('aria-selected', 'true');
     for (const sub of subs) { await page.getByRole('tab', { name: sub, exact: true }).click(); await expect(page.getByRole('tab', { name: sub, exact: true })).toHaveAttribute('aria-selected', 'true'); }
   }
-  await page.goto('/settings'); await expect(page.getByRole('tablist', { name: 'Settings sections', exact: true }).getByRole('tab')).toHaveCount(5);
+  await page.goto('/settings'); await expect(page.getByRole('tablist', { name: 'Settings sections', exact: true }).getByRole('tab')).toHaveCount(6);
   await page.goto('/settings?tab=attendance'); await expect(page.getByRole('tab', { name: 'Attendance', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
   await page.goto('/configuration?section=fields&area=payroll'); await expect(page).toHaveURL(/\/settings\?tab=fields&sub=custom&area=payroll$/);
@@ -202,7 +202,7 @@ test('attendance shift timings are preconfigured, updatable in config, and drive
   await choose(page.getByRole('combobox', { name: 'Shift timing', exact: true }), '10:00 AM – 7:00 PM');
   await expect(page.getByLabel('Punch-in time', { exact: true })).toHaveValue('10:00');
   await expect(page.getByLabel('Check-out time', { exact: true })).toHaveValue('19:00');
-  await expect(page.getByLabel('Check-out time', { exact: true })).toHaveAttribute('readonly', '');
+  await expect(page.getByLabel('Check-out time', { exact: true })).toBeEditable();
   await expect(page.getByText('1h break · 8h net work', { exact: true })).toBeVisible();
   await page.getByLabel('Punch-in time', { exact: true }).fill('10:15');
   await expect(page.getByText('1h break · 7h 45m net work', { exact: true })).toBeVisible();

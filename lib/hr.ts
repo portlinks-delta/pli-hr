@@ -222,3 +222,6 @@ export * from "./documents.ts";
 export * from "./excel.ts";
 export * from "./loans.ts";
 export * from "./requests.ts";
+export * from "./punch.ts";
+export * from "./salary.ts";
+export * from "./approvals.ts";

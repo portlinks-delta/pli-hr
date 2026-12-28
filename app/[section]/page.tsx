@@ -6,6 +6,7 @@ import { ReportsPage } from "@/components/hr/reports";
 import { SettingsPage } from "@/components/hr/settings";
 import { DocumentsPage } from "@/components/hr/documents";
 import { CompanyPage } from "@/components/hr/company";
+import { ApprovalsPage } from "@/components/hr/approvals";
 import { LoansPage } from "@/components/hr/loans";
 import { MyAttendancePage, MyDocumentsPage, MyPayPage } from "@/components/hr/my-space";
 
@@ -19,6 +20,7 @@ const sections = [
   "payroll",
   "loans",
   "payslips",
+  "approvals",
   "reports",
   "company",
   "settings",
@@ -53,6 +55,8 @@ export default async function SectionPage({
       return <LoansPage />;
     case "payslips":
       return <PayslipsPage />;
+    case "approvals":
+      return <ApprovalsPage />;
     case "reports":
       return <ReportsPage />;
     case "company":

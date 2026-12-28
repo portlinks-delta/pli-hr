@@ -7,14 +7,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useHR } from "./provider";
 import { CheckField } from "./configuration";
-import { Field, FileButton, FilterSelect, PageHeading, Panel } from "./shared";
+import { Textarea } from "@/components/ui/textarea";
+import { DatePicker, Field, FileButton, FilterSelect, PageHeading, Panel, Status } from "./shared";
 import {
   cleanCompanyProfile,
   companyProfileErrors,
   emptyCompanyProfile,
+  emptyKyc,
   INDIAN_STATES,
+  KYC_STATUSES,
+  kycError,
+  newOrgId,
+  today,
   REGISTRATIONS,
   type CompanyField,
+  type CompanyKyc,
   type CompanyProfile,
 } from "@/lib/hr";
 
@@ -58,6 +65,7 @@ function CompanyDetails() {
   const [profile, setProfile] = useState<CompanyProfile>(
     data.settings.profile ?? emptyCompanyProfile(),
   );
+  const [kyc, setKyc] = useState<CompanyKyc>(data.settings.kyc ?? emptyKyc());
   const [errors, setErrors] = useState<Partial<Record<CompanyField, string>>>(
     {},
   );
@@ -77,6 +85,10 @@ function CompanyDetails() {
       document.getElementById(`company-${first}`)?.focus();
       return toast.error("Check the highlighted company details.");
     }
+    const kycProblem = kycError(kyc);
+    if (kycProblem) return toast.error(kycProblem);
+    if (kyc.verifiedOn > today())
+      return toast.error("The KYC verified date cannot be in the future.");
     if (
       update((d) => ({
         ...d,
@@ -86,6 +98,8 @@ function CompanyDetails() {
           email: form.email.trim(),
           location: form.location.trim(),
           profile: cleaned,
+          orgId: d.settings.orgId ?? newOrgId(),
+          kyc: { ...kyc, note: kyc.note.trim() },
         },
       }))
     ) {
@@ -184,6 +198,13 @@ function CompanyDetails() {
             <p className="muted text-sm">PNG, JPG or WebP, up to 5 MB.</p>
             {message("logo")}
           </Field>
+          <Field label="Org ID">
+            <Input
+              aria-label="Org ID"
+              readOnly
+              value={data.settings.orgId ?? "Created when you first save"}
+            />
+          </Field>
           <Field label="Company name">
             <Input
               aria-label="Company name"
@@ -241,6 +262,40 @@ function CompanyDetails() {
           {textField("tan", "TAN", { placeholder: "ABCD12345E", maxLength: 15, code: true })}
           {textField("gstin", "GSTIN", { placeholder: "29ABCDE1234F1Z5", maxLength: 20, code: true })}
         </Section>
+        <Section title="KYC" description="Your own record of the company's verification. PLI does not check it with an outside service.">
+          <Field label="KYC status">
+            <FilterSelect
+              label="KYC status"
+              value={kyc.status}
+              onChange={(value) => {
+                const status = value as CompanyKyc["status"];
+                setKyc({
+                  ...kyc,
+                  status,
+                  verifiedOn: status === "Verified" ? kyc.verifiedOn || today() : "",
+                });
+              }}
+              options={[...KYC_STATUSES]}
+            />
+          </Field>
+          {kyc.status === "Verified" && (
+            <Field label="Verified on">
+              <DatePicker
+                label="Verified on"
+                value={kyc.verifiedOn}
+                onChange={(verifiedOn) => setKyc({ ...kyc, verifiedOn })}
+              />
+            </Field>
+          )}
+          <Field label="KYC note (optional)">
+            <Textarea
+              aria-label="KYC note"
+              maxLength={300}
+              value={kyc.note}
+              onChange={(e) => setKyc({ ...kyc, note: e.target.value })}
+            />
+          </Field>
+        </Section>
         <Section
           title="Statutory registrations"
           description="Tick the ones your company is registered for. This only saves the numbers. It does not add deductions to payroll."
@@ -256,11 +311,14 @@ function CompanyDetails() {
               });
             return (
               <div className="company-registration" key={key}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
                 <CheckField
                   label={label}
                   checked={item.enabled}
                   onChange={(enabled) => set({ enabled })}
                 />
+                <Status value={item.enabled ? "Enabled" : "Not set (disabled)"} />
+                </div>
                 {item.enabled && (
                   <Field label={numberLabel}>
                     <Input

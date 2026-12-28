@@ -33,6 +33,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useHR } from "./provider";
+import { RequestedBy, useActor } from "./preview";
 import { downloadExcel } from "./excel";
 import { BulkImport } from "./bulk-import";
 import { CustomInputs } from "./custom-inputs";
@@ -40,7 +41,13 @@ import {
   customValuesError,
   currentCustomValues,
   customSnapshot,
+  dropPayrollRequests,
   fieldsFor,
+  gatePayrollEdits,
+  pendingEdits,
+  pendingFinalize,
+  requestFinalize,
+  workflowFor,
   type HRData,
 } from "@/lib/hr";
 import {
@@ -136,6 +143,8 @@ function ReviewPay({
   close: () => void;
 }) {
   const { data, update } = useHR();
+  const actor = useActor();
+  const needsApproval = !!workflowFor(data, "edit-payroll");
   const [form, setForm] = useState(() => structuredClone(row));
   const [error, setError] = useState("");
   const earnings =
@@ -156,6 +165,7 @@ function ReviewPay({
   };
   function submit(e: FormEvent) {
     e.preventDefault();
+    let sent = false;
     const fieldError = customValuesError(
       data,
       "payroll",
@@ -188,7 +198,7 @@ function ReviewPay({
           current.sourceKey !== run.sourceKey
         )
           throw new Error("The draft changed. Open this payroll review again.");
-        return {
+        const next = {
           ...d,
           payrolls: d.payrolls.map((p) =>
             p.id === run.id
@@ -201,9 +211,18 @@ function ReviewPay({
               : p,
           ),
         };
+        const gated = gatePayrollEdits(d, next, run.id, actor?.id ?? "");
+        sent = gated !== next;
+        return gated;
       })
     ) {
-      toast.success("Payroll amounts updated.");
+      toast.success(
+        sent
+          ? "Sent for approval. The payroll changes once it is approved."
+          : needsApproval
+            ? "No amounts were changed."
+            : "Payroll amounts updated.",
+      );
       close();
     }
   }
@@ -300,6 +319,7 @@ function ReviewPay({
         values={form.customValues}
         onChange={(customValues) => setForm({ ...form, customValues })}
       />
+      {needsApproval && <RequestedBy />}
       {error && (
         <p role="alert" className="form-error">
           {error}
@@ -309,7 +329,9 @@ function ReviewPay({
         <Button variant="outline" onClick={close}>
           Cancel
         </Button>
-        <Button type="submit">Save payroll amounts</Button>
+        <Button type="submit">
+          {needsApproval ? "Send for approval" : "Save payroll amounts"}
+        </Button>
       </div>
     </form>
   );
@@ -337,6 +359,16 @@ export function PayrollPage() {
     action === "recalculate" && validMonth(month)
       ? makePayroll(data, month)
       : null;
+  const actor = useActor();
+  const finalizeNeedsApproval = !!workflowFor(data, "finalize-payroll");
+  const waitingFinal = run && pendingFinalize(data, run.id);
+  const waitingEdits = run ? pendingEdits(data, run.id).length : 0;
+  const finalizeLabel = (label: string) =>
+    waitingFinal
+      ? "Waiting for approval"
+      : finalizeNeedsApproval
+        ? "Send for approval"
+        : label;
   const reviewed = run?.rows.find((r) => r.employeeId === review);
   function create() {
     if (!validMonth(month)) return toast.error("Choose a valid payroll month.");
@@ -418,7 +450,10 @@ export function PayrollPage() {
       if (action === "delete") {
         if (current.status !== "Draft")
           throw new Error("Only draft runs can be deleted.");
-        return { ...d, payrolls: d.payrolls.filter((p) => p.id !== run.id) };
+        return dropPayrollRequests(
+          { ...d, payrolls: d.payrolls.filter((p) => p.id !== run.id) },
+          run.id,
+        );
       }
       if (action === "reopen") {
         if (current.status !== "Finalized")
@@ -454,31 +489,14 @@ export function PayrollPage() {
               : p,
           ),
         };
-      const errors = payrollIssues(d, current);
-      if (errors.length) throw new Error(errors[0]);
-      return {
-        ...d,
-        payrolls: d.payrolls.map((p) =>
-          p.id === run.id
-            ? {
-                ...p,
-                status: "Finalized",
-                finalizedAt: today(),
-                company: d.settings.company,
-                reopened: false,
-                rows: p.rows.map((r) => ({
-                  ...r,
-                  customSnapshot: customSnapshot(d, "payroll", r.customValues),
-                })),
-              }
-            : p,
-        ),
-      };
+      return requestFinalize(d, run.id, actor?.id ?? "");
     });
     if (saved) {
       toast.success(
         action === "finalize"
-          ? "Payroll finalized. Payslips are ready."
+          ? finalizeNeedsApproval
+            ? "Payroll sent for approval."
+            : "Payroll finalized. Payslips are ready."
           : action === "reopen"
             ? "Payroll reopened. Recalculate and review before finalizing again."
             : action === "delete"
@@ -495,7 +513,9 @@ export function PayrollPage() {
         ? "This replaces all draft salary amounts, bonuses, and overtime entries using the latest employee data, settings, and attendance."
         : action === "delete"
           ? "This permanently removes the draft and its salary rows. It does not delete employees or attendance."
-          : "This locks the reviewed amounts and generates payslips for this month.";
+          : finalizeNeedsApproval
+            ? "Approvers review these amounts. The last approval locks them and generates payslips for this month."
+            : "This locks the reviewed amounts and generates payslips for this month.";
   return (
     <>
       <PageHeading
@@ -545,8 +565,21 @@ export function PayrollPage() {
                 templateName={`payroll-${month}-adjustments.xlsx`}
                 template={(d) => payrollTemplate(d, month)}
                 run={(d, table) => importPayrollAdjustments(d, table, month)}
-                disabled={run.status !== "Draft"}
-                disabledReason="Reopen this payroll to import adjustments."
+                disabled={run.status !== "Draft" || !!waitingFinal}
+                disabledReason={
+                  waitingFinal
+                    ? "This payroll is waiting for final approval."
+                    : "Reopen this payroll to import adjustments."
+                }
+                approval={
+                  workflowFor(data, "edit-payroll")
+                    ? {
+                        note: "These changes will be sent for approval. The payroll changes once they are approved.",
+                        gate: (before, after) =>
+                          gatePayrollEdits(before, after, run.id, actor?.id ?? ""),
+                      }
+                    : undefined
+                }
               />
               {run.status === "Draft" ? (
                 <>
@@ -566,11 +599,11 @@ export function PayrollPage() {
                     Delete draft
                   </Button>
                   <Button
-                    disabled={issues.length > 0}
+                    disabled={issues.length > 0 || !!waitingFinal || waitingEdits > 0}
                     onClick={() => setAction("finalize")}
                   >
                     <CircleCheck size={16} />
-                    Finalize payroll
+                    {finalizeLabel("Finalize payroll")}
                   </Button>
                 </>
               ) : (
@@ -674,6 +707,18 @@ export function PayrollPage() {
           tone="peach"
         />
       </div>
+      {(waitingFinal || waitingEdits > 0) && (
+        <div className="info-strip mb-4">
+          <span>
+            {waitingFinal
+              ? "This payroll is waiting for final approval. Editing is paused."
+              : `${waitingEdits} payroll ${waitingEdits === 1 ? "edit is" : "edits are"} waiting for approval. Finalize after they are decided.`}
+          </span>
+          <Link className="text-link" href="/approvals">
+            Open approvals
+          </Link>
+        </div>
+      )}
       {issues.length > 0 && (
         <Panel
           title="Before you finalize"
@@ -793,7 +838,7 @@ export function PayrollPage() {
                       <TableCell className="text-right">
                         <Button
                           variant="outline"
-                          disabled={stale}
+                          disabled={stale || !!waitingFinal}
                           aria-label={`Review payroll for ${r.name}`}
                           onClick={() => setReview(r.employeeId)}
                         >
@@ -831,11 +876,11 @@ export function PayrollPage() {
                   </Link>
                 ) : (
                   <Button
-                    disabled={issues.length > 0}
+                    disabled={issues.length > 0 || !!waitingFinal || waitingEdits > 0}
                     onClick={() => setAction("finalize")}
                   >
                     <CircleCheck size={16} />
-                    Finalize & pay
+                    {finalizeLabel("Finalize & pay")}
                   </Button>
                 )}
               </div>
@@ -949,6 +994,7 @@ export function PayrollPage() {
             <strong>{money(payrollTotal(preview))}</strong>
           </div>
         )}
+        {action === "finalize" && finalizeNeedsApproval && <RequestedBy />}
         <div className="form-actions">
           <Button variant="outline" onClick={() => setAction(null)}>
             Cancel
@@ -963,7 +1009,9 @@ export function PayrollPage() {
                 ? "Reopen payroll"
                 : action === "delete"
                   ? "Delete draft"
-                  : "Finalize payroll"}
+                  : finalizeNeedsApproval
+                    ? "Send for approval"
+                    : "Finalize payroll"}
           </Button>
         </div>
       </Modal>

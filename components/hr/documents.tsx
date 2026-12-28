@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Eye, FileText, Trash2, Upload } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Download, ExternalLink, Eye, FileText, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { deleteFiles, loadFile, saveFiles } from "@/lib/file-store";
 import { useHR } from "./provider";
 import {
   Empty,
@@ -49,45 +50,61 @@ export function UploadForm({
   const [employeeId, setEmployeeId] = useState(ownerId ?? "");
   const [category, setCategory] = useState<DocumentCategory>("ID proof");
   const [description, setDescription] = useState("");
-  const [file, setFile] = useState<{ name: string; size: number } | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const employees = data.employees
     .filter((e) => e.status === "Active")
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  function save(event: FormEvent) {
+  async function save(event: FormEvent) {
     event.preventDefault();
     const found: Errors = {};
     if (!employeeId) found.employee = "Choose an employee.";
-    if (!file) found.file = errors.file ?? "Choose a file.";
+    if (!files.length) found.file = errors.file ?? "Choose a file.";
     setErrors(found);
-    if (!file || !employeeId) return;
+    if (!files.length || !employeeId || saving) return;
+    const added = files.map((file) => ({ id: crypto.randomUUID(), file }));
+    setSaving(true);
+    try {
+      await saveFiles(added);
+    } catch {
+      toast.error("Could not store the files. Browser storage is full or unavailable.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     const saved = update((d) => ({
       ...d,
       documents: [
-        {
-          id: crypto.randomUUID(),
+        ...added.map(({ id, file }) => ({
+          id,
           employeeId,
           category,
           description: description.trim(),
           fileName: file.name,
           size: file.size,
           uploadedOn: today(),
-        },
+        })),
         ...(d.documents ?? []),
       ],
     }));
-    if (!saved) return;
-    toast.success("Document saved.");
+    if (!saved) {
+      await deleteFiles(added.map((a) => a.id)).catch(() => {});
+      return;
+    }
+    toast.success(
+      added.length === 1 ? "Document saved." : `${added.length} documents saved.`,
+    );
     setDescription("");
-    setFile(null);
+    setFiles([]);
     onSaved?.(employeeId);
   }
 
   return (
     <Panel
       title="Add document"
-      description="Demo: only the file's name, size and date are saved, not the file itself."
+      description="Files are stored only in this browser, until there is a backend."
     >
       <form className="settings-form form-stack" onSubmit={save}>
         {!ownerId && (
@@ -136,21 +153,28 @@ export function UploadForm({
             <FileButton
               label="Document file"
               accept={DOCUMENT_ACCEPT}
-              onFile={(chosen) => {
-                const problem = documentFileError(chosen);
-                setFile(
-                  problem ? null : { name: chosen.name, size: chosen.size },
-                );
-                setErrors((x) => ({ ...x, file: problem || undefined }));
+              onFiles={(chosen) => {
+                const bad = chosen.find((f) => documentFileError(f));
+                const problem = bad && documentFileError(bad);
+                setFiles(bad ? [] : chosen);
+                setErrors((x) => ({
+                  ...x,
+                  file:
+                    problem && chosen.length > 1
+                      ? `${bad.name}: ${problem}`
+                      : problem,
+                }));
               }}
             >
               <Upload size={16} />
-              {file ? "Change file" : "Choose file"}
+              {files.length ? "Change files" : "Choose files"}
             </FileButton>
             <span className="muted text-sm">
-              {file
-                ? `${file.name} · ${fileSizeLabel(file.size)}`
-                : "PDF, JPG or PNG, up to 5 MB."}
+              {files.length
+                ? files
+                    .map((f) => `${f.name} · ${fileSizeLabel(f.size)}`)
+                    .join(", ")
+                : "PDF, JPG or PNG, up to 5 MB each."}
             </span>
           </div>
           {errors.file && (
@@ -160,9 +184,9 @@ export function UploadForm({
           )}
         </Field>
         <div className="form-actions">
-          <Button type="submit">
+          <Button type="submit" disabled={saving}>
             <Upload size={16} />
-            Save document
+            {files.length > 1 ? "Save documents" : "Save document"}
           </Button>
         </div>
       </form>
@@ -177,11 +201,50 @@ export function DocumentDetails({
   document: EmployeeDocument;
   employeeName: string;
 }) {
+  // undefined while loading, null when this browser does not have the file.
+  const [url, setUrl] = useState<string | null>();
+  useEffect(() => {
+    let current = true;
+    let created = "";
+    loadFile(document.id)
+      .then((blob) => {
+        if (!current) return;
+        if (blob) created = URL.createObjectURL(blob);
+        setUrl(created || null);
+      })
+      .catch(() => current && setUrl(null));
+    return () => {
+      current = false;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [document.id]);
+  const image = /\.(png|jpe?g)$/i.test(document.fileName);
   return (
     <>
       <div className="document-preview">
-        <FileText size={34} />
+        {url && image ? (
+          // eslint-disable-next-line @next/next/no-img-element -- local file
+          <img src={url} alt={document.fileName} />
+        ) : (
+          <FileText size={34} />
+        )}
         <span>{document.fileName}</span>
+        {url ? (
+          <div className="heading-actions">
+            <a className="outline-link" href={url} target="_blank" rel="noreferrer">
+              <ExternalLink size={16} />
+              Open file
+            </a>
+            <a className="outline-link" href={url} download={document.fileName}>
+              <Download size={16} />
+              Download
+            </a>
+          </div>
+        ) : (
+          url === null && (
+            <small>File not stored in this browser. Only its details were saved.</small>
+          )
+        )}
       </div>
       <div className="salary-breakdown">
         {[
@@ -307,7 +370,7 @@ export function DocumentsPage() {
         open={view !== null}
         onOpenChange={(open) => !open && setView(null)}
         title="Document details"
-        description="Demo preview. The file itself is not stored."
+        description="The file is stored only in this browser."
       >
         {view && (
           <DocumentDetails
@@ -320,7 +383,7 @@ export function DocumentsPage() {
         open={remove !== null}
         onOpenChange={(open) => !open && setRemove(null)}
         title="Remove document?"
-        description="This removes the document from the employee's records."
+        description="This permanently deletes the document and its file."
       >
         <p className="font-medium document-remove-name">{remove?.fileName}</p>
         <p className="muted text-sm">

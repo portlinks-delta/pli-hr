@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { useTheme } from "next-themes";
 import {
+  BadgeCheck,
   Bell,
   CalendarClock,
   ChevronDown,
@@ -25,7 +26,7 @@ import { Input } from "@/components/ui/input";
 import { useHR } from "./provider";
 import { Modal, Person, PlainButton } from "./shared";
 
-import { pendingRequests, prettyDate } from "@/lib/hr";
+import { pendingRequests, prettyDate, workflowLabel } from "@/lib/hr";
 import { NAV, SETTINGS_NAV, findNav, navPages } from "@/lib/navigation";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -40,6 +41,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pending = data.leaves.filter((l) => l.status === "Pending");
   const corrections = pendingRequests(data);
   const waiting = pending.length + corrections.length;
+  const approvals = (data.approvals ?? []).filter((r) => r.state === "Pending");
   const current = findNav(path);
   const crumbs = current
     ? [current.parent?.label, current.item.label].filter(Boolean)
@@ -86,6 +88,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <span>{item.label}</span>
                       {item.href === "/attendance" && waiting > 0 && (
                         <span className="nav-count">{waiting}</span>
+                      )}
+                      {item.href === "/approvals" && approvals.length > 0 && (
+                        <span className="nav-count">{approvals.length}</span>
                       )}
                     </Link>
                   );
@@ -215,7 +220,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 }
               >
                 <Bell size={19} />
-                {waiting > 0 && <span />}
+                {waiting + approvals.length > 0 && <span />}
               </PopoverTrigger>
               <PopoverContent align="end" className="w-80">
                 <h3 className="font-semibold mb-3">Pending requests</h3>
@@ -259,7 +264,18 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </div>
                   </Link>
                 ))}
-                {!waiting && <p className="muted">No pending requests.</p>}
+                {approvals.map((r) => (
+                  <Link key={r.id} className="notification-item" href="/approvals">
+                    <span className="notification-icon">
+                      <BadgeCheck size={16} />
+                    </span>
+                    <div>
+                      <strong>{r.initiatorName}</strong>
+                      <p>{workflowLabel(r.kind)} approval</p>
+                    </div>
+                  </Link>
+                ))}
+                {!waiting && !approvals.length && <p className="muted">No pending requests.</p>}
               </PopoverContent>
             </Popover>
             <Popover>

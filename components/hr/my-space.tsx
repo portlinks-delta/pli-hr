@@ -1,13 +1,18 @@
 "use client";
 
-import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { toast } from "sonner";
 import {
+  ArrowLeft,
+  ArrowRight,
   CircleCheck,
   CircleDashed,
   CircleX,
   Eye,
   HandCoins,
+  LogIn,
+  LogOut,
   Printer,
   ReceiptIndianRupee,
   Umbrella,
@@ -24,6 +29,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useHR } from "./provider";
+import { usePreviewEmployee } from "./preview";
 import {
   Empty,
   FilterSelect,
@@ -54,6 +60,8 @@ import {
   netPay,
   pendingRequests,
   prettyDate,
+  punch,
+  requestDayError,
   today,
   validMonth,
   type Employee,
@@ -64,40 +72,13 @@ import {
   type Payroll,
 } from "@/lib/hr";
 
-// The employee chosen last, shared by the My Space pages so the choice stays
-// when moving between them. Next keeps visited pages mounted, hence a store.
-let lastEmployee = "";
-const listeners = new Set<() => void>();
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-/** The employee being previewed: ?employee=ID, else the last chosen, else the first active one. */
-function usePreviewEmployee(data: HRData): Employee | undefined {
-  const requested = useSearchParams().get("employee") ?? "";
-  const remembered = useSyncExternalStore(subscribe, () => lastEmployee, () => "");
-  useEffect(() => {
-    if (!requested || requested === lastEmployee) return;
-    lastEmployee = requested;
-    listeners.forEach((listener) => listener());
-  }, [requested]);
-  const active = data.employees.filter((e) => e.status === "Active");
-  return (
-    active.find((e) => e.id === (requested || remembered)) ??
-    active[0] ??
-    data.employees[0]
-  );
-}
-
 /** Keeps the other query values and changes one. */
 function useQueryLink() {
   const params = useSearchParams();
   const path = usePathname();
   return (key: string, value: string) => {
     const next = new URLSearchParams(params.toString());
+    next.delete("apply"); // Opens the leave form once, not on every later link.
     next.set(key, value);
     return `${path}?${next.toString()}`;
   };
@@ -382,15 +363,69 @@ function recentMonths(count = 12) {
   );
 }
 
+function TodayPunch({ employee }: { employee: Employee }) {
+  const { data, update } = useHR();
+  const day = today();
+  const blocked = requestDayError(data, employee.id, day);
+  const status = attendanceFor(data, employee.id, day);
+  const record = ["Present", "Remote"].includes(status)
+    ? data.attendance.find((a) => a.employeeId === employee.id && a.date === day)
+    : undefined;
+  function mark(action: "in" | "out") {
+    if (update((d) => punch(d, employee.id, day, action)))
+      toast.success(action === "in" ? "Checked in." : "Checked out.");
+  }
+  return (
+    <section className="quick-punch-card" aria-label="Mark attendance">
+      <div className="quick-punch-info">
+        <div className="quick-punch-title">
+          <strong>Mark attendance for today ({prettyDate(day)})</strong>
+          {status !== "Unmarked" && <Status value={status} />}
+        </div>
+        <p className="muted text-sm">
+          {blocked ||
+            (record?.checkIn
+              ? `Checked in at ${formatTime12h(record.checkIn)}${
+                  record.checkOut
+                    ? ` · Checked out at ${formatTime12h(record.checkOut)}`
+                    : " · Not checked out yet"
+                }`
+              : status === "Absent"
+                ? "You are marked absent. Check in if this is wrong."
+                : "Not marked yet.")}
+        </p>
+      </div>
+      <div className="quick-punch-controls">
+        {record?.checkIn ? (
+          <Button disabled={!!blocked} onClick={() => mark("out")}>
+            <LogOut size={16} />
+            {record.checkOut ? "Update check-out" : "Check out"}
+          </Button>
+        ) : (
+          <Button disabled={!!blocked} onClick={() => mark("in")}>
+            <LogIn size={16} />
+            Check in
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function MyAttendanceContent() {
   const { data } = useHR();
   const params = useSearchParams();
   const router = useRouter();
   const link = useQueryLink();
   const employee = usePreviewEmployee(data);
-  const months = recentMonths();
+  const recent = recentMonths();
   const requested = params.get("month") ?? "";
-  const month = validMonth(requested) ? requested : months[0];
+  const month = validMonth(requested) ? requested : recent[0];
+  // An older month opened with the arrows still needs an entry in the list.
+  const months = recent.includes(month) ? recent : [...recent, month].sort().reverse();
+  const openMonth = (m: string) => router.push(link("month", m), { scroll: false });
+  const step = (by: number) =>
+    openMonth(dateKey(new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + by, 1)).slice(0, 7));
   const now = today();
   const days = dateRange(`${month}-01`, monthEnd(month));
   const lead = (asDate(days[0]).getDay() + 6) % 7; // Monday first
@@ -423,7 +458,7 @@ function MyAttendanceContent() {
           <FilterSelect
             label="Attendance month"
             value={month}
-            onChange={(m) => router.push(link("month", m), { scroll: false })}
+            onChange={openMonth}
             options={months.map((m) => ({ value: m, label: monthLabel(m) }))}
           />
         )}
@@ -440,16 +475,40 @@ function MyAttendanceContent() {
       {!employee ? (
         <Empty title="No employees yet" description="Add an employee in People to preview their attendance." />
       ) : tab === "leave" ? (
-        <MyLeave key={employee.id} employee={employee} />
+        <MyLeave key={employee.id} employee={employee} startApplying={params.get("apply") === "1"} />
       ) : (
         <>
+          <TodayPunch key={employee.id} employee={employee} />
           <div className="metrics-grid">
             <Metric label="Present" value={count("Present") + count("Remote")} detail={`${count("Remote")} remote`} icon={<CircleCheck size={18} />} tone="green" />
             <Metric label="Absent" value={count("Absent")} detail="Unpaid unless corrected" icon={<CircleX size={18} />} tone="peach" />
             <Metric label="On leave" value={count("On leave")} detail="Approved leave" icon={<Umbrella size={18} />} />
             <Metric label="Unmarked" value={count("Unmarked")} detail="Working days with no record" icon={<CircleDashed size={18} />} tone="peach" />
           </div>
-          <Panel title={monthLabel(month)} description={employee.name}>
+          <Panel
+            className="month-panel"
+            title={monthLabel(month)}
+            description={employee.name}
+            action={
+              <div className="heading-actions">
+                <Button variant="outline" size="icon" aria-label="Previous month" onClick={() => step(-1)}>
+                  <ArrowLeft size={16} />
+                </Button>
+                <Button variant="outline" size="icon" aria-label="Next month" disabled={month >= recent[0]} onClick={() => step(1)}>
+                  <ArrowRight size={16} />
+                </Button>
+                <Button variant="outline" disabled={month === recent[0]} onClick={() => openMonth(recent[0])}>
+                  Today
+                </Button>
+                <Button variant="outline" onClick={() => router.push(link("tab", "leave"), { scroll: false })}>
+                  View leaves taken
+                </Button>
+                <Button onClick={() => router.push(`${link("tab", "leave")}&apply=1`, { scroll: false })}>
+                  Apply leave
+                </Button>
+              </div>
+            }
+          >
             <div className="month-grid" role="grid" aria-label={`Attendance for ${monthLabel(month)}`}>
               {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
                 <span key={d} className="month-grid-head" role="columnheader">
@@ -555,7 +614,7 @@ function MyDocumentsContent() {
               if (!v) setView(null);
             }}
             title="Document details"
-            description="Demo preview. The file itself is not stored."
+            description="The file is stored only in this browser."
           >
             {view && <DocumentDetails document={view} employeeName={employee.name} />}
           </Modal>
