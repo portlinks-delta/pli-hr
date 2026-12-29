@@ -21,6 +21,12 @@ test("a loan is previewed, approved, deducted in payroll, and restored on reopen
   const preview = dialog.getByRole("region", { name: "Loan preview" });
   await expect(preview).toContainText("₹13,200");
   await expect(preview).toContainText("₹1,100");
+  await choose(dialog.getByRole("combobox", { name: "Monthly EMI date", exact: true }), "5th of every month");
+  const schedule = dialog.getByRole("region", { name: "Repayment schedule" });
+  await expect(schedule.getByRole("row")).toHaveCount(13);
+  await expect(schedule.getByRole("row").nth(1)).toContainText(/5 \w+ \d{4}.*₹1,100.*₹12,100/);
+  await schedule.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("loan-schedule.png") });
   await choose(dialog.getByRole("combobox", { name: "Interest type", exact: true }), "Reducing balance");
   await expect(preview).toContainText("₹1,055");
   await choose(dialog.getByRole("combobox", { name: "Interest type", exact: true }), "Flat");
@@ -49,6 +55,8 @@ test("a loan is previewed, approved, deducted in payroll, and restored on reopen
   await expect(page.getByRole("main").getByRole("row").filter({ hasText: "Personal" })).toContainText("₹1,100");
   await page.getByRole("button", { name: "View loan Personal", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("Outstanding");
+  await expect(page.getByRole("dialog")).toContainText("5th of every month");
+  await expect(page.getByRole("dialog").getByRole("region", { name: "Repayment schedule" }).getByRole("row")).toHaveCount(13);
   await page.screenshot({ path: test.info().outputPath("my-loans.png"), fullPage: true });
   await page.keyboard.press("Escape");
   await choose(picker, /^Priya Mehta/);
@@ -69,7 +77,13 @@ test("a loan is previewed, approved, deducted in payroll, and restored on reopen
   await expect(row).toContainText("₹12,100");
   await expect(row).toContainText("11");
   await expect(page.getByRole("button", { name: /^Remove Personal/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "View Personal for Aarav Sharma", exact: true }).click();
+  const paidRow = page.getByRole("dialog").getByRole("region", { name: "Repayment schedule" }).getByRole("row").nth(1);
+  await expect(paidRow.getByRole("cell", { name: "Paid", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  await paidRow.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("loan-view-mobile.png") });
+  await page.keyboard.press("Escape");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath("loans-mobile.png"), fullPage: true });
   await page.getByRole("button", { name: "Add new loan", exact: true }).click();

@@ -1,4 +1,4 @@
-import { validMonth, type HRData, type PayItem } from "./domain.ts";
+import { monthEnd, prettyDate, monthLabel, validMonth, type HRData, type PayItem } from "./domain.ts";
 
 export const INTEREST_TYPES = [
   { value: "flat", label: "Flat" },
@@ -17,6 +17,8 @@ export type Loan = {
   perquisiteRate: number;
   months: number;
   startMonth: string;
+  /** Day of the month the EMI is due. Loans added before this existed have none. */
+  emiDay?: number;
   status: "Pending" | "Approved";
   createdOn: string;
 };
@@ -67,13 +69,21 @@ export function loanError(
   )
     return `Enter between 1 and ${LOAN_LIMITS.months} monthly instalments.`;
   if (!validMonth(loan.startMonth)) return "Choose the month of the first EMI.";
+  if (
+    loan.emiDay !== undefined &&
+    (!Number.isInteger(loan.emiDay) || loan.emiDay < 1 || loan.emiDay > 31)
+  )
+    return "Choose a monthly EMI date from 1 to 31.";
   return "";
 }
 
-const itemId = (loan: Loan) => `loan-${loan.id}`;
+const itemId = (loan: Pick<Loan, "id">) => `loan-${loan.id}`;
 
 /** EMIs already taken, read from finalized payrolls so reopening one undoes it. */
-export function loanRepayments(data: HRData, loan: Loan) {
+export function loanRepayments(
+  data: HRData,
+  loan: Pick<Loan, "id" | "employeeId">,
+) {
   return data.payrolls
     .filter((p) => p.status === "Finalized")
     .flatMap((p) =>
@@ -105,6 +115,70 @@ export function loanSummary(data: HRData, loan: Loan) {
     remaining: Math.ceil(outstanding / plan.emi),
     state,
   };
+}
+
+/** The EMI's due date in a month. Short months use their last day. */
+export function emiDueLabel(month: string, emiDay?: number) {
+  if (!emiDay) return monthLabel(month);
+  const day = Math.min(emiDay, Number(monthEnd(month).slice(8)));
+  return prettyDate(`${month}-${String(day).padStart(2, "0")}`);
+}
+
+/**
+ * Every EMI, paid and upcoming, with the balance left after it. A finalized
+ * month that took no EMI is skipped, because payroll can no longer deduct there.
+ */
+export function loanSchedule(
+  data: HRData,
+  loan: Pick<
+    Loan,
+    | "id"
+    | "employeeId"
+    | "amount"
+    | "interestType"
+    | "annualRate"
+    | "months"
+    | "startMonth"
+  >,
+) {
+  const { total, emi } = loanPlan(loan);
+  const paid = new Map(
+    loanRepayments(data, loan).map((r) => [r.month, r.amount]),
+  );
+  const finalized = new Set(
+    data.payrolls.filter((p) => p.status === "Finalized").map((p) => p.month),
+  );
+  let unpaid = total - [...paid.values()].reduce((s, n) => s + n, 0);
+  let balance = total;
+  let month = loan.startMonth;
+  const rows: {
+    month: string;
+    amount: number;
+    balance: number;
+    paid: boolean;
+  }[] = [];
+  while (unpaid > 0 || paid.size > 0) {
+    const taken = paid.get(month);
+    const amount =
+      taken ?? (finalized.has(month) ? 0 : Math.min(emi, Math.max(0, unpaid)));
+    if (taken === undefined) unpaid -= amount;
+    else paid.delete(month);
+    if (amount > 0) {
+      balance -= amount;
+      rows.push({
+        month,
+        amount,
+        balance: Math.max(0, balance),
+        paid: taken !== undefined,
+      });
+    }
+    const [year, number] = month.split("-").map(Number);
+    month =
+      number === 12
+        ? `${year + 1}-01`
+        : `${year}-${String(number + 1).padStart(2, "0")}`;
+  }
+  return rows;
 }
 
 /** Loan deductions due in a month: the EMI, or whatever is left if that is less. */

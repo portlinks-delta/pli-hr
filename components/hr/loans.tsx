@@ -30,8 +30,10 @@ import {
 import {
   INTEREST_TYPES,
   LOAN_LIMITS,
+  emiDueLabel,
   loanError,
   loanPlan,
+  loanSchedule,
   loanSummary,
   money,
   monthLabel,
@@ -59,6 +61,65 @@ export function Lines({ rows }: { rows: [string, string][] }) {
   );
 }
 
+/** Days 29 to 31 fall on the last day of shorter months. */
+const EMI_DAYS = Array.from({ length: 31 }, (_, i) => {
+  const day = i + 1;
+  const suffix =
+    day > 10 && day < 14 ? "th" : (["th", "st", "nd", "rd"][day % 10] ?? "th");
+  return { value: String(day), label: `${day}${suffix} of every month` };
+});
+
+function LoanSchedule({
+  rows,
+  emiDay,
+  showStatus = false,
+}: {
+  rows: ReturnType<typeof loanSchedule>;
+  emiDay?: number;
+  showStatus?: boolean;
+}) {
+  return (
+    <section className="loan-schedule" aria-label="Repayment schedule">
+      <h3>Repayment schedule</h3>
+      <div
+        className="loan-schedule-scroll"
+        role="group"
+        aria-label="EMI list"
+        tabIndex={0}
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>EMI</TableHead>
+              <TableHead>{emiDay ? "Due date" : "Due month"}</TableHead>
+              <TableHead>Amount</TableHead>
+              <TableHead>Balance left</TableHead>
+              {showStatus && <TableHead>Status</TableHead>}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r, i) => (
+              <TableRow key={r.month}>
+                <TableCell>{i + 1}</TableCell>
+                <TableCell>{emiDueLabel(r.month, emiDay)}</TableCell>
+                <TableCell>{money(r.amount)}</TableCell>
+                <TableCell>{money(r.balance)}</TableCell>
+                {showStatus && (
+                  <TableCell>{r.paid ? "Paid" : "Due"}</TableCell>
+                )}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <p className="muted text-sm">
+        EMIs are deducted in that month&apos;s payroll. Months already finalized
+        without this EMI are skipped.
+      </p>
+    </section>
+  );
+}
+
 function LoanForm({ onSaved, close }: { onSaved: () => void; close: () => void }) {
   const { data, update } = useHR();
   const [employeeId, setEmployeeId] = useState("");
@@ -71,6 +132,7 @@ function LoanForm({ onSaved, close }: { onSaved: () => void; close: () => void }
   const [perquisiteRate, setPerquisiteRate] = useState("0");
   const [months, setMonths] = useState("");
   const [startMonth, setStartMonth] = useState(today().slice(0, 7));
+  const [emiDay, setEmiDay] = useState("1");
   const [error, setError] = useState("");
   const employees = data.employees
     .filter((e) => e.status === "Active")
@@ -83,6 +145,7 @@ function LoanForm({ onSaved, close }: { onSaved: () => void; close: () => void }
     perquisiteRate: toNumber(perquisiteRate),
     months: toNumber(months),
     startMonth,
+    emiDay: Number(emiDay),
   };
   // The preview needs only the figures, so it shows before a name is typed.
   const plan = loanError({ ...terms, name: "Preview" }) ? null : loanPlan(terms);
@@ -189,6 +252,17 @@ function LoanForm({ onSaved, close }: { onSaved: () => void; close: () => void }
               onChange={setStartMonth}
             />
           </Field>
+          <Field label="Monthly EMI date">
+            <FilterSelect
+              label="Monthly EMI date"
+              value={emiDay}
+              onChange={setEmiDay}
+              options={EMI_DAYS}
+            />
+          </Field>
+          <p className="muted text-sm">
+            In shorter months, the EMI is due on the last day.
+          </p>
         </div>
         <section className="loan-preview" aria-label="Loan preview">
           <h3>Preview</h3>
@@ -205,6 +279,12 @@ function LoanForm({ onSaved, close }: { onSaved: () => void; close: () => void }
           </p>
         </section>
       </div>
+      {plan && (
+        <LoanSchedule
+          rows={loanSchedule(data, { ...terms, id: "", employeeId })}
+          emiDay={terms.emiDay}
+        />
+      )}
       {error && (
         <p role="alert" className="field-error">
           {error}
@@ -234,26 +314,20 @@ export function LoanDetails({ loan }: { loan: Loan }) {
           ["Total repayment", money(s.total)],
           ["Monthly EMI", `${money(s.emi)} × ${loan.months}`],
           ["First EMI month", monthLabel(loan.startMonth)],
+          ...(loan.emiDay
+            ? [["Monthly EMI date", EMI_DAYS[loan.emiDay - 1].label] as [string, string]]
+            : []),
           ["Perquisite rate", `${loan.perquisiteRate}%`],
           ["Added", prettyDate(loan.createdOn)],
           ["Repaid", money(s.repaid)],
           ["Outstanding", money(s.outstanding)],
         ]}
       />
-      <div className="salary-breakdown">
-        <h3>Repayments</h3>
-        {s.repayments.map((r) => (
-          <div key={r.month}>
-            <span>{monthLabel(r.month)}</span>
-            <strong>{money(r.amount)}</strong>
-          </div>
-        ))}
-        {!s.repayments.length && (
-          <p className="muted text-sm">
-            None yet. Repayments appear here when payroll is finalized.
-          </p>
-        )}
-      </div>
+      <LoanSchedule
+        rows={loanSchedule(data, loan)}
+        emiDay={loan.emiDay}
+        showStatus
+      />
     </>
   );
 }
@@ -440,6 +514,9 @@ export function LoansPage() {
               ["Loan", `${approve.name} · ${money(approve.amount)}`],
               ["Monthly EMI", `${money(loanPlan(approve).emi)} × ${approve.months}`],
               ["First EMI month", monthLabel(approve.startMonth)],
+              ...(approve.emiDay
+                ? [["Monthly EMI date", EMI_DAYS[approve.emiDay - 1].label] as [string, string]]
+                : []),
             ]}
           />
         )}

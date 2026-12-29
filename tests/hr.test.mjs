@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
-import { attendanceRequestError, approveAttendanceRequest, rejectAttendanceRequest, loanPlan, loanSummary, documentFileError, fileSizeLabel, emptyCompanyProfile, cleanCompanyProfile, companyProfileErrors, assertValidData, migrateData, workingDates, payday, payrollIssues, payrollSourceKey, normalizeNames, deleteEmployee, PLI_ATTENDANCE_TIMINGS, attendanceTimingFor, attendancePunctuality, attendanceWorkMinutes, formatDuration, asDate, employeeError } from '../lib/hr.ts';
+import { attendanceRequestError, approveAttendanceRequest, rejectAttendanceRequest, loanPlan, loanSchedule, emiDueLabel, loanSummary, documentFileError, fileSizeLabel, emptyCompanyProfile, cleanCompanyProfile, companyProfileErrors, assertValidData, migrateData, workingDates, payday, payrollIssues, payrollSourceKey, normalizeNames, deleteEmployee, PLI_ATTENDANCE_TIMINGS, attendanceTimingFor, attendancePunctuality, attendanceWorkMinutes, formatDuration, asDate, employeeError } from '../lib/hr.ts';
 import {
   seedData,
   netPay,
@@ -441,13 +441,29 @@ test("loan deductions never exceed available pay or the outstanding amount", () 
   const edited = makePayroll(data, "2026-06"); loanItem(edited).amount = 1500; edited.rows[0].deduction += 500;
   assert.ok(payrollIssues(data, edited).some((i) => /more than the amount outstanding/.test(i)));
 });
+test("the repayment schedule lists paid and upcoming EMIs and their due dates", () => {
+  const data = oneEmployee(); data.payrolls = [];
+  const l = loan({ amount: 1000, annualRate: 0, months: 3, startMonth: "2026-11", emiDay: 31 }); data.loans = [l];
+  const rows = () => loanSchedule(data, l).map((r) => [r.month, r.amount, r.balance, r.paid]);
+  assert.deepEqual(rows(), [["2026-11", 334, 666, false], ["2026-12", 334, 332, false], ["2027-01", 332, 0, false]]);
+  // A smaller deduction leaves more for later, and a finalized month without an EMI is skipped.
+  const item = { componentId: "loan-l1", name: "EMI", kind: "deduction", method: "fixed", rate: 334, amount: 100 };
+  data.payrolls = [
+    { month: "2026-11", status: "Finalized", rows: [{ employeeId: "EMP-001", items: [item] }] },
+    { month: "2026-12", status: "Finalized", rows: [] },
+  ];
+  assert.deepEqual(rows(), [["2026-11", 100, 900, true], ["2027-01", 334, 566, false], ["2027-02", 334, 232, false], ["2027-03", 232, 0, false]]);
+  assert.match(emiDueLabel("2027-02", 31), /^28 Feb/);
+  assert.match(emiDueLabel("2028-02", 31), /^29 Feb/);
+  assert.equal(emiDueLabel("2027-02"), "February 2027");
+});
 test("loans are optional, checked, and removed with the employee", () => {
   const data = seedData();
   assert.equal(data.loans, undefined);
   data.loans = [loan(), loan({ id: "l2", employeeId: "EMP-002" })];
   assert.deepEqual(migrateData(JSON.parse(JSON.stringify(data))).loans, data.loans);
   assert.deepEqual(deleteEmployee(data, "EMP-001").loans.map((l) => l.id), ["l2"]);
-  for (const bad of [{ employeeId: "nobody" }, { amount: 0 }, { amount: 10.5 }, { months: 0 }, { annualRate: -1 }, { annualRate: 101 }, { interestType: "other" }, { startMonth: "2026-13" }, { name: " " }, { status: "Closed" }, { id: "l2" }])
+  for (const bad of [{ employeeId: "nobody" }, { amount: 0 }, { amount: 10.5 }, { months: 0 }, { annualRate: -1 }, { annualRate: 101 }, { interestType: "other" }, { startMonth: "2026-13" }, { emiDay: 0 }, { emiDay: 32 }, { emiDay: 1.5 }, { name: " " }, { status: "Closed" }, { id: "l2" }])
     assert.throws(() => assertValidData({ ...data, loans: [loan(bad), data.loans[1]] }), /Invalid loan records/);
 });
 test("excel files keep numbers, text, and codes when exported and read back", async () => {

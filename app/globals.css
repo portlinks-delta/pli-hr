@@ -3768,6 +3768,29 @@ details.source-note > summary {
   border-radius: 10px;
   background: var(--muted);
 }
+.loan-schedule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.loan-schedule-scroll {
+  max-height: 280px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.loan-schedule-scroll [data-slot="table"] :is(th, td) {
+  height: auto;
+  padding: 9px 6px;
+  font-size: 12px;
+}
+.loan-schedule-scroll [data-slot="table"] :is(th, td):first-child {
+  padding-left: 12px;
+}
+.loan-schedule h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
 .loan-preview h3 {
   margin-bottom: 10px;
   font-size: 13px;
